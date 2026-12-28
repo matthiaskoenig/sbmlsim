@@ -35,7 +35,11 @@ correlation of the normal scores of its parameters, of the Laplace posterior
 `parameter_correlation`, which the draws of the experiments
 (`sbmlsim.experiment.draws.UncertaintyRun`) and of the credibility
 (`sbmlsim.credibility.uncertainty`) take as the correlation of a Gaussian
-copula of the distributions of the SBML.
+copula of the distributions of the SBML. The samples of the posterior by
+Markov chain Monte Carlo (`posterior_sample.json`, `sbmlsim.fit.sampling`) are
+kept with the record as `AdoptedRecord.sample`; they are a source of a
+propagation of their own (`sbmlsim.simulation.sampling.sample_parameters`) and
+no source of that correlation.
 
 The records of one fit which its report is built from are
 `sbmlsim.fit.cli.FitRecords` (`load_fit_records`); an `AdoptedRecord` is the
@@ -72,6 +76,7 @@ from sbmlsim.fit.identifiability import Identifiability, IdentifiabilityResult
 from sbmlsim.fit.migration import MigrationError, MigrationResult, migrate
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.posterior import POSTERIOR_FILE, ParameterPosterior
+from sbmlsim.fit.sampling import SAMPLE_FILE, PosteriorSample
 from sbmlsim.units import ureg
 
 if TYPE_CHECKING:
@@ -109,6 +114,8 @@ RECORD_FILES: tuple[str, ...] = (
     "fisher.tsv",
     "posterior.json",
     "posterior.tsv",
+    "posterior_sample.json",
+    "posterior_sample.tsv",
     "metrics.tsv",
     "metrics_mappings.tsv",
     "report.txt",
@@ -701,6 +708,8 @@ class AdoptedRecord:
         parameters: the uncertainty of every fitted parameter by pid.
         fisher: the Fisher information of the fit, `fisher.json`.
         posterior: the Laplace posterior of the fit, `posterior.json`.
+        sample: the samples of the posterior of the fit by Markov chain Monte
+            Carlo, `posterior_sample.json`.
         values: the fitted value of every parameter of the fit, the noise
             parameters of its error models included, so a caller which needs
             the whole parameter vector of the problem has it; `parameters`
@@ -712,6 +721,7 @@ class AdoptedRecord:
     parameters: Mapping[str, ParameterUncertainty] = field(repr=False)
     fisher: FisherInformation | None = field(default=None, repr=False)
     posterior: ParameterPosterior | None = field(default=None, repr=False)
+    sample: PosteriorSample | None = field(default=None, repr=False)
     noise: tuple[tuple[str, str, ObservationNoise], ...] = field(default=(), repr=False)
     values: Mapping[str, float] = field(default_factory=dict, repr=False)
     units: Mapping[str, str | None] = field(default_factory=dict, repr=False)
@@ -753,7 +763,9 @@ class AdoptedRecord:
         profile likelihood (`identifiability.json`), the Fisher information
         (`fisher.json`) gives the standard error and is the fallback for a
         parameter without a profile. The Laplace posterior (`posterior.json`)
-        gives the correlation of the parameters, see `correlation`. The noise
+        gives the correlation of the parameters, see `correlation`, and the
+        samples of the posterior (`posterior_sample.json`) are read as they
+        are. The noise
         of the observations of every error group of the fit is its kind at the
         fitted values of its noise parameters, with the experiment and the
         observed quantity of every mapping of the group (`noise`, see
@@ -769,8 +781,8 @@ class AdoptedRecord:
             FileNotFoundError: if the record lacks a required file or has
                 neither a profile nor a Fisher information.
             ValueError: if a fitted parameter has neither a profile nor a
-                Fisher information, or the posterior is not the one of the
-                fitted parameters.
+                Fisher information, or the posterior or its samples are not
+                the ones of the fitted parameters.
         """
         fit_id = directory.name
         missing = [n for n in REQUIRED_FILES if not (directory / n).exists()]
@@ -902,11 +914,18 @@ class AdoptedRecord:
         if (directory / POSTERIOR_FILE).exists():
             posterior = ParameterPosterior.read(directory / POSTERIOR_FILE)
             _check_posterior(posterior, values, units, directory)
+        sample: PosteriorSample | None = None
+        if (directory / SAMPLE_FILE).exists():
+            sample = PosteriorSample.read(directory / SAMPLE_FILE)
+            _check_posterior(
+                sample, values, units, directory, what="samples of the posterior"
+            )
         return cls(
             directory=directory,
             parameters=parameters,
             fisher=fisher,
             posterior=posterior,
+            sample=sample,
             noise=tuple(noise),
             values=values,
             units=units,
@@ -914,19 +933,27 @@ class AdoptedRecord:
 
 
 def _check_posterior(
-    posterior: ParameterPosterior,
+    posterior: ParameterPosterior | PosteriorSample,
     values: Mapping[str, float],
     units: Mapping[str, str | None],
     directory: Path,
+    what: str = "posterior",
 ) -> None:
     """Check that the posterior of a record is the one of its fitted parameters.
+
+    Args:
+        posterior: the Laplace posterior or the samples of the posterior.
+        values: the fitted values by pid.
+        units: the units of the fitted values by pid.
+        directory: the directory of the record.
+        what: what is checked, in the message.
 
     Raises:
         ValueError: if the posterior has other parameters or other values.
     """
     if set(posterior.pids) != set(values):
         raise ValueError(
-            f"The posterior of the record '{directory}' has the parameters "
+            f"The {what} of the record '{directory}' has the parameters "
             f"{sorted(posterior.pids)}, the fit {sorted(values)}."
         )
     for pid, value, unit in zip(
@@ -935,8 +962,8 @@ def _check_posterior(
         expected = convert_value(values[pid], units.get(pid), unit)
         if not math.isclose(float(value), expected, rel_tol=1e-9):
             raise ValueError(
-                f"The posterior of the record '{directory}' is at {pid} = "
-                f"{float(value)!r}, the fit at {expected!r}: it is the posterior "
+                f"The {what} of the record '{directory}' is at {pid} = "
+                f"{float(value)!r}, the fit at {expected!r}: it is the {what} "
                 f"of another parameter set."
             )
 

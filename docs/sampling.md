@@ -148,6 +148,7 @@ A distribution without a location (`relative=`, `factor=`, or no mean or median)
 | `sobol(...)`, `fast(...)`, `morris(...)` | the designs of the global sensitivity analyses, see [Sensitivity analysis](sensitivity.md) |
 | `fit_parameters(fisher, n, seed=...)` | the parameters of a fit, drawn from the normal distribution of their Fisher covariance |
 | `profile_parameters(identifiability, n, seed=...)` | the parameters of a fit, each drawn from its profile likelihood |
+| `sample_parameters(sample, n)` | the parameters of a fit as the samples of its posterior by Markov chain Monte Carlo, `n` of them at even distances or all |
 | `fit_repeats(result, size)` | the best parameter sets of the repeated runs of a fit |
 | `population(function, covariates, n, seed=...)` | covariates such as body weight or age, drawn and turned into parameter values by a function |
 
@@ -193,7 +194,7 @@ print(round(values.corr(method="spearman").iloc[0, 1], 2))
 
 The rank correlation of the drawn values is close to the one asked for.
 
-The designs of a fit draw the uncertainty of fitted parameters. `fit_parameters` draws only in the directions the data constrain; the other directions stay at the fitted value, and it raises when the fit has no degrees of freedom. `profile_parameters` follows asymmetric and open confidence intervals: a closed side of a profile continues with a quadratic tail, an open side runs to the bound, and no draw leaves the bounds of a parameter. Both write each parameter to its target in the model (`FitParameter.target_id`) unless `targets=` maps it elsewhere. See [Identifiability](identifiability.md) for the Fisher information and the profiles.
+The designs of a fit draw the uncertainty of fitted parameters. `fit_parameters` draws only in the directions the data constrain; the other directions stay at the fitted value, and it raises when the fit has no degrees of freedom. `profile_parameters` follows asymmetric and open confidence intervals: a closed side of a profile continues with a quadratic tail, an open side runs to the bound, and no draw leaves the bounds of a parameter. Both write each parameter to its target in the model (`FitParameter.target_id`) unless `targets=` maps it elsewhere. `sample_parameters` takes the points from the samples of `posterior_sample` themselves, the joint posterior with every dependence it has and no distribution fitted to it, see [Sampling the posterior](uncertainty.md#sampling-the-posterior). See [Identifiability](identifiability.md) for the Fisher information and the profiles.
 
 A `population` passes the drawn covariates to a function, which returns the values of the parameters. The function must be defined at the top level of a module, so that it can be sent to the worker processes. The covariates are coordinates of the result, so you can plot an output against them, but they are never set on the model.
 

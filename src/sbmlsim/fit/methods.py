@@ -51,6 +51,7 @@ from sbmlsim.fit.options import (
 from sbmlsim.fit.posterior import PRIOR_STEP, ParameterPosterior
 from sbmlsim.fit.provenance import FitProvenance
 from sbmlsim.fit.result import OptimizationResult
+from sbmlsim.fit.sampling import PosteriorSample
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.report.document import (
     Block,
@@ -506,6 +507,7 @@ def methods_section(
     fisher: FisherInformation | None,
     context: ReportContext,
     posterior: ParameterPosterior | None = None,
+    sample: PosteriorSample | None = None,
 ) -> Section:
     """Write the methods of a fit.
 
@@ -520,12 +522,14 @@ def methods_section(
         fisher: the Fisher information of the fit, if any.
         context: what the report says about the fit beyond the fit.
         posterior: the Laplace posterior of the fit, if any.
+        sample: the samples of the posterior of the fit, if any.
 
     Returns:
         The section of the methods with the sub-sections `methods:parameters`,
         `methods:objective`, `methods:optimization`, `methods:metrics`,
         `methods:identifiability` (with an identifiability analysis or a
-        Fisher information), `methods:posterior` (with a posterior) and
+        Fisher information), `methods:posterior` (with a posterior),
+        `methods:sampling` (with samples of the posterior) and
         `methods:provenance`.
 
     Raises:
@@ -543,6 +547,8 @@ def methods_section(
         blocks.append(_identifiability(identifiability, fisher))
     if posterior is not None:
         blocks.append(_posterior(posterior))
+    if sample is not None:
+        blocks.append(_sampling(sample))
     blocks.append(_provenance(result))
     title = f"Methods: {context.title}" if context.title else "Methods"
     return Section(title, tuple(blocks), level=1, key="methods")
@@ -1920,6 +1926,141 @@ def _posterior(posterior: ParameterPosterior) -> Section:
         )
     blocks.append(p(*closing))
     return _section("Posterior", "methods:posterior", blocks)
+
+
+#: the samplers of a posterior, see `sbmlsim.fit.sampling.METHODS`: what the
+#: methods call them and what they cite
+SAMPLERS: Mapping[str, tuple[str, tuple[str, ...]]] = {
+    "ensemble": (
+        "the affine invariant ensemble sampler, whose walkers need no tuning and "
+        "no gradient",
+        ("Goodman2010", "ForemanMackey2013"),
+    ),
+    "adaptive_metropolis": (
+        "the adaptive Metropolis algorithm, whose proposal adapts to the "
+        "covariance of its chain",
+        ("Haario2001",),
+    ),
+    "parallel_tempering": (
+        "parallel tempering, chains at a ladder of temperatures which swap "
+        "their states, of which the chain of the temperature 1 samples the "
+        "posterior",
+        ("Vousden2016",),
+    ),
+    "adaptive_parallel_tempering": (
+        "parallel tempering with an adaptive ladder of temperatures, chains "
+        "which swap their states, of which the chain of the temperature 1 "
+        "samples the posterior",
+        ("Vousden2016",),
+    ),
+    "nuts": (
+        "the No-U-Turn sampler with multinomial sampling of its trajectories, "
+        "Hamiltonian Monte Carlo on the gradient of the log density from the "
+        "forward sensitivities of the model",
+        ("Hoffman2014", "Betancourt2017"),
+    ),
+}
+
+
+def _finite(values: Sequence[float]) -> list[float]:
+    """Get the values which are numbers."""
+    return [float(value) for value in values if math.isfinite(value)]
+
+
+def _sampling(sample: PosteriorSample) -> Section:
+    """Write the sampling of the posterior by Markov chain Monte Carlo."""
+    name, keys = SAMPLERS.get(sample.method, (sample.method, ()))
+    opening: list[Part] = [
+        "The posterior of the parameters was sampled by Markov chain Monte Carlo "
+        f"in the space of the optimizer, between the bounds of the parameters, "
+        f"with {name}",
+    ]
+    if keys:
+        opening.extend([" ", Cite(keys)])
+    opening.append(
+        ", as implemented in sbmlsim-core. The chains draw from the density the "
+        "fit minimized,"
+    )
+    blocks: list[Block] = [
+        p(*opening),
+        Equation(
+            r"\pi(\vec{p}) \propto \exp\left(-\frac{F(\vec{p})}{\sigma^2}\right)",
+            "pi(arrow(p)) prop exp(-F(arrow(p)) / sigma^2)",
+        ),
+    ]
+    density: list[Part] = ["with the objective ", Math("F", "F"), " of the fit and "]
+    if sample.objective is ObjectiveType.POSTERIOR:
+        density.extend(
+            [
+                Math(r"\sigma^2 = 1", "sigma^2 = 1"),
+                ": the fit minimized the negative log posterior, so the density is "
+                "the likelihood of the noise models times the priors.",
+            ]
+        )
+    elif sample.objective is ObjectiveType.LIKELIHOOD:
+        density.extend(
+            [
+                Math(r"\sigma^2 = 1", "sigma^2 = 1"),
+                ": the fit minimized the negative log-likelihood, so the density is "
+                "the likelihood with the uniform prior of every parameter between "
+                "its bounds on its scale.",
+            ]
+        )
+    else:
+        density.extend(
+            [
+                Math(
+                    rf"\sigma^2 = 2 F(\hat{{\vec{{p}}}}) / (n - n_p) = "
+                    rf"{sample.sigma2:.4g}",
+                    f"sigma^2 = 2 F(hat(arrow(p))) / (n - n_p) = {sample.sigma2:.4g}",
+                ),
+                f", the variance of the weighted residuals of the {sample.n} data "
+                "points at the estimate, held while the chains moved: the weighted "
+                "least squares are the likelihood of normal noise of that variance "
+                "with the uniform priors of the bounds.",
+            ]
+        )
+    blocks.append(p(*density))
+    per_chain = int(sample.chains.shape[1]) - 1
+    closing: list[Part] = [
+        f"{_count(sample.n_chains, 'chain')} of {_count(per_chain, 'sample')} "
+        f"{'was' if sample.n_chains == 1 else 'each were'} drawn"
+    ]
+    if sample.nuts is not None and "tuned" in sample.nuts:
+        closing.append(
+            f" after {sample.nuts['tuned']} iterations of the adaptation of the "
+            "step size and the mass matrix"
+        )
+    closing.append(
+        f". The first {_count(sample.burn_in, 'sample')} of every chain, the "
+        "burn-in of the Geweke test, were discarded, which left "
+        f"{_count(sample.n_samples, 'sample')} of the posterior"
+        if sample.converged
+        else ". No chain passed the Geweke test of its burn-in, so the samples "
+        f"are the whole chains, {_count(sample.n_samples, 'sample')}"
+    )
+    ess, rhat = _finite(sample.ess), _finite(sample.rhat)
+    if ess and rhat:
+        closing.extend(
+            [
+                ". The smallest effective sample size of a parameter, from the "
+                f"integrated autocorrelation time, was {min(ess):.0f} and the "
+                f"largest rank-normalized split R-hat {max(rhat):.3f} ",
+                Cite(("Vehtari2021",)),
+            ]
+        )
+    closing.append(
+        ". The 95 % credible intervals are the quantiles of the samples, "
+        "transformed back into the units of the fit parameters."
+    )
+    if sample.problems:
+        closing.append(
+            " The samples are questionable: "
+            + "; ".join(_sentence(problem).rstrip(".") for problem in sample.problems)
+            + "."
+        )
+    blocks.append(p(*closing))
+    return _section("Posterior samples", "methods:sampling", blocks)
 
 
 #: the number of characters of a checksum in the table of the checksums, which

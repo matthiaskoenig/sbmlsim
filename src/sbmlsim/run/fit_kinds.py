@@ -18,6 +18,9 @@ fit from one directory.
   information of the best run, `<opid>/identifiability.json` and
   `<opid>/fisher.json`, with `posterior` the Laplace approximation of the
   posterior of the best run, `<opid>/posterior.json` (`sbmlsim.fit.posterior`),
+  with `sample` (a `SampleSpec`) the samples of the posterior by Markov chain
+  Monte Carlo from the best run, `<opid>/posterior_sample.json`
+  (`sbmlsim.fit.sampling`), with the seed the plan sets,
   with `report` the report of the fit into `<opid>`,
   and with `adopt` the record of the fit, `fits/<opid>`, and `adopted.json`,
   the adopted fits of the project with the fit adopted for its subset (the
@@ -33,7 +36,8 @@ fit from one directory.
   into `identifiability.json`, with `fisher` also `fisher.json`.
 - `fisher` (`FisherSpec`) computes the Fisher information, `fisher.json`,
   with `posterior` also the Laplace approximation of the posterior,
-  `posterior.json`.
+  `posterior.json`, and with `sample` the samples of the posterior,
+  `posterior_sample.json`.
 - `report` (`ReportSpec`) writes the report of the records, `report/`, with
   `adopted` the report of the adopted fit of the subset, of every adopted fit
   for the subset `all`, from its record in the project into `<fit id>/`; a
@@ -58,6 +62,7 @@ import json
 import logging
 import math
 import shutil
+from collections.abc import Sequence
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, override
 
@@ -85,6 +90,7 @@ if TYPE_CHECKING:
     from sbmlsim.fit.optimization import OptimizationProblem
     from sbmlsim.fit.options import FitSettings, SamplingType
     from sbmlsim.fit.parameters import ParameterSet
+    from sbmlsim.fit.sampling import PosteriorSample
     from sbmlsim.run.context import RunContext
 
 __all__ = [
@@ -102,6 +108,7 @@ __all__ = [
     "PetabSpec",
     "ProfileSpec",
     "ReportSpec",
+    "SampleSpec",
 ]
 
 logger = logging.getLogger(__name__)
@@ -119,6 +126,17 @@ FISHER_FILE = "fisher.json"
 #: the Laplace approximation of the posterior of a fit, `POSTERIOR_FILE` of
 #: `sbmlsim.fit.posterior`
 POSTERIOR_FILE = "posterior.json"
+#: the samples of the posterior of a fit, `SAMPLE_FILE` of
+#: `sbmlsim.fit.sampling`
+SAMPLE_FILE = "posterior_sample.json"
+#: the blocks of the settings of a sampler, the `options` of a `SampleSpec`
+SAMPLE_OPTIONS: Final[tuple[str, ...]] = (
+    "ensemble",
+    "proposal",
+    "tempering",
+    "nuts",
+    "zscore",
+)
 #: the records of a fit which an analysis of it copies into its out
 FIT_RECORDS: tuple[str, ...] = (RESULT_FILE, PARAMETERS_FILE)
 #: the directory of the profiles of the units of an identifiability analysis
@@ -158,6 +176,58 @@ class JacobianSpec(Spec):
     """
 
     require_sensitivities: bool = False
+
+
+class SampleSpec(Spec):
+    """The settings of the sampling of the posterior of a fit, after the fit.
+
+    The arguments of `sbmlsim.fit.sampling.posterior_sample`.
+
+    Attributes:
+        method: the sampler, one of `sbmlsim.fit.sampling.METHODS`.
+        samples: the samples of every chain (of every walker of an ensemble)
+            after its start.
+        seed: the seed of the streams of the chains; the plan sets one given
+            none (of a fit its seed), so every run of the plan and a resume
+            sample the same chains.
+        max_seconds: the seconds the sampling may take, after which it stops
+            with the samples it has; no limit without.
+        starts: the chains start at the best `starts` runs of the fit, one
+            per chain of `adaptive_metropolis` and of `nuts`; at the best run
+            alone by default.
+        options: the blocks of the settings of the sampler of sbmlsim-core,
+            `ensemble`, `proposal`, `tempering` and `nuts`, and `zscore`, the
+            threshold of the Geweke test of the burn-in.
+    """
+
+    method: Literal[
+        "ensemble",
+        "adaptive_metropolis",
+        "parallel_tempering",
+        "adaptive_parallel_tempering",
+        "nuts",
+    ] = "ensemble"
+    samples: int = Field(default=1000, ge=1)
+    seed: int | None = None
+    max_seconds: float | None = None
+    starts: int = Field(default=1, ge=1)
+    options: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_options(self) -> SampleSpec:
+        """Check that the options are blocks of the settings of a sampler.
+
+        Raises:
+            ValueError: for an option which is none of `SAMPLE_OPTIONS`.
+        """
+        unknown = sorted(set(self.options) - set(SAMPLE_OPTIONS))
+        if unknown:
+            raise ValueError(
+                f"The options of a sampling are {', '.join(SAMPLE_OPTIONS)}, not "
+                f"{unknown}; 'method', 'samples', 'seed', 'max_seconds' and "
+                f"'starts' are fields of 'sample'."
+            )
+        return self
 
 
 class ProfileSpec(Spec):
@@ -256,6 +326,9 @@ class FitSpec(FitProblemSpec, SplitSpec, JacobianSpec):
         posterior: compute the Laplace approximation of the posterior of the
             best run, `<opid>/posterior.json`, from the Fisher information of
             the profiles when they have it.
+        sample: sample the posterior by Markov chain Monte Carlo from the best
+            run, `<opid>/posterior_sample.json`, which the report of the fit
+            shows; its seed is the one of the fit given none.
         report: write the report of the fit into `<opid>`, with the context
             of the project; true by default with `adopt`, so that the record
             of an adopted fit has its report.
@@ -283,6 +356,7 @@ class FitSpec(FitProblemSpec, SplitSpec, JacobianSpec):
     profile: ProfileSpec = Field(default_factory=ProfileSpec)
     fisher: bool = True
     posterior: bool = False
+    sample: SampleSpec | None = None
     report: bool = False
     mapping_figures: bool = True
     adopt: bool = False
@@ -372,11 +446,15 @@ class FisherSpec(FitProblemSpec, JacobianSpec):
             and not the sensitivities of the engine.
         posterior: compute the Laplace approximation of the posterior from the
             Fisher information as well, `posterior.json`.
+        sample: sample the posterior by Markov chain Monte Carlo from the
+            parameter set of the fit as well, `posterior_sample.json`; the
+            plan draws its seed given none.
     """
 
     fit: Path | None = None
     step: float | None = None
     posterior: bool = False
+    sample: SampleSpec | None = None
 
 
 class ReportSpec(FitProblemSpec):
@@ -634,6 +712,87 @@ def _write_posterior(
     return {"posterior_problems": len(posterior.problems)}
 
 
+def _sample_summary(sample: PosteriorSample) -> dict[str, Any]:
+    """Summarize the samples of a posterior: its problems and its diagnostics.
+
+    The largest R-hat and the smallest effective sample size of the
+    parameters which have one, `None` (the `null` of JSON) without.
+    """
+    rhat = [float(value) for value in sample.rhat if math.isfinite(value)]
+    ess = [float(value) for value in sample.ess if math.isfinite(value)]
+    return {
+        "sample_problems": len(sample.problems),
+        "sample_rhat": max(rhat) if rhat else None,
+        "sample_ess": min(ess) if ess else None,
+    }
+
+
+def _sample_starts(spec: SampleSpec, records: Path) -> list[ParameterSet] | None:
+    """Get the starts of the chains of a sampling, the best runs of the fit.
+
+    Returns:
+        The parameter sets of the best `starts` runs, `None` for the best run
+        alone, the parameter set of the fit.
+
+    Raises:
+        ConfigurationError: for more than one start of a fit whose records
+            have no runs.
+    """
+    if spec.starts <= 1:
+        return None
+    from sbmlsim.fit.cli import load_fit_records
+
+    result = load_fit_records(records).opt_result
+    if result is None:
+        raise ConfigurationError(
+            f"The chains of a sampling start at the best {spec.starts} runs of "
+            f"the fit, but its records '{records}' have no '{RESULT_FILE}'."
+        )
+    return list(result.parameter_sets(size=spec.starts))
+
+
+def _write_sample(
+    directory: Path,
+    problem: OptimizationProblem,
+    settings: FitSettings,
+    parameter_set: ParameterSet,
+    spec: SampleSpec,
+    n_cores: int | None = None,
+    starts: Sequence[ParameterSet] | None = None,
+) -> dict[str, Any]:
+    """Sample the posterior, write `posterior_sample.json` and summarize it.
+
+    Args:
+        directory: the directory of the file.
+        problem: the problem of the fit.
+        settings: the settings the fit ran with.
+        parameter_set: the best parameter set of the fit.
+        spec: the settings of the sampling.
+        n_cores: the threads of sbmlsim-core, the workers of the run.
+        starts: the starts of the chains, the parameter set without.
+
+    Returns:
+        `sample_problems`, `sample_rhat` and `sample_ess`, see
+        `_sample_summary`.
+    """
+    from sbmlsim.fit.sampling import posterior_sample
+
+    sample = posterior_sample(
+        problem,
+        settings,
+        parameter_set,
+        method=spec.method,
+        samples=spec.samples,
+        seed=spec.seed,
+        starts=starts,
+        max_seconds=spec.max_seconds,
+        n_cores=n_cores,
+        **spec.options,
+    )
+    sample.write(directory / SAMPLE_FILE)
+    return _sample_summary(sample)
+
+
 # ----------------------------------------------------------------------------
 # fit
 # ----------------------------------------------------------------------------
@@ -704,8 +863,17 @@ def _optimizer_arguments(spec: FitSpec) -> dict[str, Any]:
 
 
 def _plan_fisher(spec: FisherSpec) -> FisherSpec:
-    """Plan the Fisher information of a fit, which needs nothing planned."""
-    return spec
+    """Plan the Fisher information of a fit: the seed of its sampling.
+
+    A sampling without a seed gets one, so every run of the plan samples the
+    same chains; a spec without a sampling needs nothing planned.
+    """
+    if spec.sample is None or spec.sample.seed is not None:
+        return spec
+    seed = int(np.random.default_rng().integers(2**31))
+    return spec.model_copy(
+        update={"sample": spec.sample.model_copy(update={"seed": seed})}
+    )
 
 
 def _check_fit_arguments(spec: FitSpec, definition: FitDefinition) -> None:
@@ -946,6 +1114,13 @@ def _plan_fit(spec: FitSpec) -> FitSpec:
         update={
             "opid": opid,
             "seed": seed,
+            # the chains of a sampling without a seed are the ones of the seed
+            # of the fit, so a resume samples the same ones
+            "sample": (
+                spec.sample
+                if spec.sample is None or spec.sample.seed is not None
+                else spec.sample.model_copy(update={"seed": seed})
+            ),
             "units": len(unit_blocks(spec.repeats)),
             "optimizer": optimizer,
             "start": start,
@@ -1098,6 +1273,8 @@ def _merge_fit(spec: FitSpec, ctx: RunContext) -> dict[str, Any]:
         summary.update(_fit_identifiability(spec, records, ctx))
     if spec.posterior:
         summary.update(_fit_posterior(spec, records, ctx))
+    if spec.sample is not None:
+        summary.update(_fit_sample(spec, spec.sample, records, ctx))
     if spec.report:
         _fit_report(spec, opid, records, ctx)
     if spec.adopt:
@@ -1179,6 +1356,30 @@ def _fit_posterior(spec: FitSpec, records: Path, ctx: RunContext) -> dict[str, A
         parameter_set,
         fisher,
         n_cores=ctx.workers or available_cpus(),
+    )
+
+
+def _fit_sample(
+    spec: FitSpec, sample: SampleSpec, records: Path, ctx: RunContext
+) -> dict[str, Any]:
+    """Sample the posterior from the best run of a fit into its records.
+
+    A resumed run keeps the samples which exist and summarizes them.
+    """
+    path = records / SAMPLE_FILE
+    if ctx.resume and path.exists():
+        from sbmlsim.fit.sampling import PosteriorSample
+
+        return _sample_summary(PosteriorSample.read(path))
+    problem, settings, parameter_set = _stored_fit(spec, records)
+    return _write_sample(
+        records,
+        problem,
+        settings,
+        parameter_set,
+        sample,
+        n_cores=ctx.workers or available_cpus(),
+        starts=_sample_starts(sample, records),
     )
 
 
@@ -1560,6 +1761,18 @@ def _run_fisher(spec: FisherSpec, ctx: RunContext) -> dict[str, Any]:
         n_cores=ctx.workers or available_cpus(),
         require_sensitivities=spec.require_sensitivities,
     )
+    if spec.sample is not None:
+        summary.update(
+            _write_sample(
+                ctx.out,
+                problem,
+                settings,
+                parameter_set,
+                spec.sample,
+                n_cores=ctx.workers or available_cpus(),
+                starts=_sample_starts(spec.sample, directory),
+            )
+        )
     _copy_records(directory, ctx)
     return summary
 

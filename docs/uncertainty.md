@@ -291,6 +291,50 @@ posterior = ParameterPosterior.read(Path("results"))
 
 A direction which neither the data nor the priors constrain has no curvature: the posterior is the uniform prior of the bounds there, which no normal describes, and `posterior_laplace` raises and names the parameters of the direction. Give them priors, or see the [profile likelihood](identifiability.md#profile-likelihood). `posterior.problems` lists, and the log warns, where the approximation is questionable: a parameter at a bound, where the posterior is cut off, and a 95 % interval which reaches past a bound. The kinds `fit` and `fisher` of the run layer write the posterior with `posterior: true` into `posterior.json`, see [Analyses](run.md); the record of an adopted fit keeps it. The report of a fit with a posterior (`FitReport(posterior=...)`, which reads `posterior.json` from the records of the fit) has the section **Posterior** with the credible intervals and the correlation, writes `posterior.json` and `posterior.tsv`, and its methods describe the approximation; a problem with priors shows them and their correlation in the overview, and the methods of a fit of the likelihood or the posterior describe its noise models and priors.
 
+### Sampling the posterior
+
+`posterior_sample` (`sbmlsim.fit.sampling`) samples the posterior by Markov chain Monte Carlo (MCMC), where the Laplace approximation replaces it by a normal. The chains draw from the density the fit minimized, `exp(-cost / σ²)` in the space the optimizer searches and between the bounds of the parameters, with the same three cases as the approximation: `posterior` the likelihood times the priors, `likelihood` the likelihood with a uniform prior between the bounds, and `least_squares` the normal likelihood of the weighted residuals with the variance `σ² = 2 cost / (n - k)` at the estimate. Sample instead of approximating when the posterior is no normal: a parameter at a bound, a skewed or a banana shaped posterior, a direction which only the bounds constrain (where `posterior_laplace` raises), or more than one mode. The approximation costs one jacobian, a sampling thousands of evaluations of the model, so the approximation stays the first look.
+
+| `method` | sampler | when to use it |
+| --- | --- | --- |
+| `ensemble` | the affine invariant ensemble sampler of emcee (Goodman & Weare 2010, Foreman-Mackey et al. 2013) | the default: walkers which need no tuning and no gradient, and which follow correlated parameters |
+| `adaptive_metropolis` | the adaptive Metropolis algorithm (Haario et al. 2001), one chain per start | a few parameters, chains from several starts whose agreement is the check |
+| `parallel_tempering`, `adaptive_parallel_tempering` | chains at a ladder of temperatures which swap (Vousden et al. 2016), fixed or adapted | a posterior of several modes; only the chain of the temperature 1 samples the posterior |
+| `nuts` | the No-U-Turn sampler (Hoffman & Gelman 2014) on the gradient of the forward sensitivities | many or strongly correlated parameters, where a random walk does not move |
+
+```py
+from sbmlsim.fit.sampling import PosteriorSample, posterior_sample
+
+sample = posterior_sample(
+    problem, settings, parameter_set, method="ensemble", samples=2000, seed=1234
+)  # or run.sample(samples=2000, seed=1234)
+print(sample.summary_df)  # value, median, sd on the scale, 95 % interval, ess, rhat
+print(sample.correlation)
+print(sample.problems)  # what makes the samples questionable
+frame = sample.draws_df  # the samples after the burn-in in the units of the model
+sample.write(Path("results"))  # posterior_sample.json
+sample = PosteriorSample.read(Path("results"))
+```
+
+`samples` is the number of samples of every chain (of every walker of an ensemble) after its start, `seed` the seed of the streams of the chains (one is drawn and kept in `sample.settings` without), `starts` the points the chains start at instead of the parameter set, e.g. the best runs of a fit (`result.parameter_sets(size=4)`), and `max_seconds` the time after which the sampling stops with the samples it has. The blocks `ensemble`, `proposal`, `tempering` and `nuts` are the settings of the samplers of sbmlsim-core, e.g. `nuts={"chains": 4, "tune": 500}`.
+
+The chains are diagnosed by sbmlsim-core. The burn-in is the one of the Geweke test, the samples before it are left out of every statistic (`sample.burn_in`; chains which do not pass the test are kept whole). `ess` is the effective sample size of a parameter from the integrated autocorrelation time, the number of independent samples the chains are worth, and `rhat` the rank-normalized split R-hat (Vehtari et al. 2021), which is near 1 for chains which sample one distribution. `sample.problems` lists, and the log warns of, what makes the samples questionable: an R-hat above 1.01, an effective sample size below 400, chains which did not pass the burn-in test, divergences of the No-U-Turn sampler and a sampling which was stopped. The answer to most of them is to sample longer.
+
+The samples are a source of a propagation in two ways. The design `sample_parameters` takes the samples themselves, the joint posterior as it was sampled with every dependence it has, and `uncertainty_model()` their empirical marginals with the correlation of their normal scores, a Gaussian copula, for `propagate`:
+
+```py
+from sbmlsim.simulation.sampling import sample_parameters
+from sbmlsim.uncertainty import propagate
+
+draws = sample_parameters(sample, 200)  # a Dimension of a Scan, 200 of the samples
+uq = sample.uncertainty_model()  # the marginals and their correlation
+res = propagate(model, simulations, uq, observables, outputs=["pk.auc"], n=512)
+```
+
+The No-U-Turn sampler needs a problem whose curves have forward sensitivities and is refused otherwise, as `require_sensitivities` of the Fisher information is. A step of it is one gradient per chain, the chains simulated next to each other on the threads of the engine, so more chains (`nuts={"chains": 8}`) cost little more time on a machine with the cores for them. Its block `nuts` has `chains` (4), `tune` (500, the iterations of the adaptation of the step size and the mass matrix before the samples), `max_depth` (8), `target_accept` (0.8) and `mass_matrix` (`dense`, the covariance of the parameters, or `diagonal` for very many parameters). The mass matrix starts at the covariance of the Laplace approximation of the parameter set, so the sampler moves at the scales and correlations of the posterior from its first iteration. `sample.nuts` reports the `divergences` of every chain, the samples whose trajectory left the posterior: more than a few say the sampler does not follow it there, raise `target_accept`. As the other samplers it gives the same chains for a seed on every number of threads.
+
+The kinds `fit` and `fisher` of the run layer sample with the field `sample` into `posterior_sample.json`, see [Analyses](run.md); the record of an adopted fit keeps the file (`AdoptedRecord.sample`), next to the Laplace posterior, which stays the source of the correlation of the draws of the fitted parameters. The report of a fit with samples (`FitReport(sample=...)`, which reads `posterior_sample.json` from the records of the fit) has the section **Posterior samples** with the settings and the diagnostics of the sampling, the credible intervals, the marginal of every parameter as a histogram and the correlation, writes `posterior_sample.json` and `posterior_sample.tsv`, and its methods describe the sampler. A fit can have the approximation, the samples, both or neither.
+
 ### The posterior and the priors as a source
 
 The posterior is the uncertainty of the parameters of a propagation, of a scan and of a sensitivity analysis. Its marginals are a normal (linear scale) or a log-normal (logarithmic scale) per target, and their correlation of the normal scores makes them the normal of the space of the parameters:
@@ -375,6 +419,12 @@ The experiments of a project run over the draws of the fitted parameters with `P
 - Robbins H (1970). Statistical methods related to the law of the iterated logarithm. Ann Math Stat 41:1397-1409. Lai TL (1976). On confidence sequences. Ann Stat 4:265-280. Howard SR, Ramdas A, McAuliffe J, Sekhon J (2021). Time-uniform, nonparametric, nonasymptotic confidence sequences. Ann Stat 49:1055-1080.
 - Schuirmann DJ (1987). A comparison of the two one-sided tests procedure and the power approach for assessing the equivalence of average bioavailability. J Pharmacokinet Biopharm 15:657-680.
 - Gelman A, Carlin JB, Stern HS, Dunson DB, Vehtari A, Rubin DB (2013). Bayesian Data Analysis, 3rd ed. CRC Press.
+- Goodman J, Weare J (2010). Ensemble samplers with affine invariance. Commun Appl Math Comput Sci 5:65-80. Foreman-Mackey D, Hogg DW, Lang D, Goodman J (2013). emcee: the MCMC hammer. Publ Astron Soc Pac 125:306-312.
+- Haario H, Saksman E, Tamminen J (2001). An adaptive Metropolis algorithm. Bernoulli 7:223-242.
+- Vousden WD, Farr WM, Mandel I (2016). Dynamic temperature selection for parallel tempering in Markov chain Monte Carlo simulations. Mon Not R Astron Soc 455:1919-1937.
+- Hoffman MD, Gelman A (2014). The No-U-Turn sampler: adaptively setting path lengths in Hamiltonian Monte Carlo. J Mach Learn Res 15:1593-1623.
+- Betancourt M (2017). A conceptual introduction to Hamiltonian Monte Carlo. arXiv:1701.02434.
+- Vehtari A, Gelman A, Simpson D, Carpenter B, Bürkner PC (2021). Rank-normalization, folding, and localization: an improved R-hat for assessing convergence of MCMC. Bayesian Anal 16:667-718.
 - Tierney L, Kadane JB (1986). Accurate approximations for posterior moments and marginal densities. J Am Stat Assoc 81:82-86.
 - Tarantola A (2005). Inverse Problem Theory and Methods for Model Parameter Estimation. SIAM.
 - Pearson K (1907). Mathematical contributions to the theory of evolution XVI: on further methods of determining correlation. Drapers' Company Research Memoirs, Biometric Series IV.

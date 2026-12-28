@@ -34,6 +34,7 @@ from sbmlsim.simulation.sampling.fit import (
     fit_repeats,
     posterior_parameters,
     profile_parameters,
+    sample_parameters,
 )
 from sbmlsim.simulation.sampling.model_distributions import (
     MAX_SIGMA,
@@ -74,6 +75,7 @@ __all__ = [
     "profile_parameters",
     "random",
     "references",
+    "sample_parameters",
     "sobol",
     "uncertainty_dimension",
 ]

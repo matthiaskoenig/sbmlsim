@@ -48,6 +48,7 @@ ADOPT: dict[str, Any] = {
     "identifiability": True,
     "profile": {"max_points": 3},
     "posterior": True,
+    "sample": {"samples": 100},
     "report": True,
     "mapping_figures": False,
     "adopt": True,
@@ -110,6 +111,80 @@ def test_the_posterior_of_a_fit_reuses_its_fisher_information(
     assert posterior.covariance[0, 0] == pytest.approx(fisher.covariance[0, 0])
     assert _json(adopted_out / "summary.json")["posterior_problems"] == len(
         posterior.problems
+    )
+
+
+def test_a_fit_samples_its_posterior(adopted_out: Path) -> None:
+    """The samples of the best run are a record of the fit, with the seed of the fit."""
+    from sbmlsim.fit.cli import load_fit_records
+    from sbmlsim.fit.records import AdoptedRecord
+    from sbmlsim.fit.sampling import PosteriorSample
+
+    (fit_id,) = _json(adopted_out / "adopted.json")["fits"].values()
+    sample = PosteriorSample.read(adopted_out / fit_id)
+    assert sample.pids == ["k"]
+    assert sample.method == "ensemble"
+    assert sample.chains.shape[1] == 101
+    # the plan gave the sampling the seed of the fit
+    planned = FitSpec.model_validate(_json(adopted_out / "spec.json"))
+    assert planned.sample is not None
+    assert planned.sample.seed == planned.seed == 1
+    assert sample.settings["seed"] == 1
+    summary = _json(adopted_out / "summary.json")
+    assert summary["sample_problems"] == len(sample.problems)
+    assert summary["sample_rhat"] == pytest.approx(max(sample.rhat))
+    assert summary["sample_ess"] == pytest.approx(min(sample.ess))
+    # the report of the fit shows them and writes their table
+    records = load_fit_records(adopted_out / fit_id)
+    assert records.sample is not None
+    assert (adopted_out / fit_id / "posterior_sample.tsv").exists()
+    html = (adopted_out / fit_id / "index.html").read_text(encoding="utf-8")
+    assert '<section id="posterior-samples">' in html
+    # the adopted record keeps them next to the Laplace posterior
+    record = adopted_out / "fits" / fit_id
+    for name in ("posterior_sample.json", "posterior_sample.tsv"):
+        assert (record / name).exists(), name
+    adopted = AdoptedRecord.load(record)
+    assert adopted.sample is not None
+    assert adopted.sample.to_dict() == sample.to_dict()
+    assert adopted.posterior is not None
+    # which stays the source of the correlation of the parameters
+    assert adopted.correlation().source == "nothing to correlate"
+
+
+def test_samples_of_other_values_are_refused(adopted_out: Path, tmp_path: Path) -> None:
+    from sbmlsim.fit.records import AdoptedRecord
+
+    (fit_id,) = _json(adopted_out / "adopted.json")["fits"].values()
+    directory = tmp_path / fit_id
+    shutil.copytree(adopted_out / "fits" / fit_id, directory)
+    path = directory / "posterior_sample.json"
+    content = _json(path)
+    content["values"] = [2.0 * v for v in content["values"]]
+    path.write_text(json.dumps(content), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"samples of the posterior .* another"):
+        AdoptedRecord.load(directory)
+
+
+def test_a_resumed_fit_keeps_its_samples(
+    adopted_out: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sbmlsim.fit import sampling
+
+    out = tmp_path / "out"
+    shutil.copytree(adopted_out, out)
+    (fit_id,) = _json(out / "adopted.json")["fits"].values()
+    before = (out / fit_id / "posterior_sample.json").read_bytes()
+
+    def sampled(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a resumed fit samples again")
+
+    monkeypatch.setattr(sampling, "posterior_sample", sampled)
+    summary = run.execute("fit", ADOPT, out, workers=1, resume=True)
+    assert (out / fit_id / "posterior_sample.json").read_bytes() == before
+    assert (
+        summary["sample_problems"]
+        == _json(adopted_out / "summary.json")["sample_problems"]
     )
 
 

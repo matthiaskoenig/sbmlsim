@@ -10,7 +10,10 @@
 - `posterior_parameters`: the multivariate normal of the Laplace
   approximation of the posterior of a fit, `sbmlsim.fit.posterior`, in the
   space of the `parameter_scale` (correlated, with the priors of a fit of the
-  posterior).
+  posterior);
+- `sample_parameters`: samples of the posterior of a fit by Markov chain
+  Monte Carlo, `sbmlsim.fit.sampling` (the joint posterior as it was sampled,
+  with no distribution fitted to it).
 
 A fitted parameter is written to its `pid` unless `targets` maps it to another
 target; two parameters of one target (the versions of a parameter) raise,
@@ -40,6 +43,7 @@ from sbmlsim.fit.objects import FitParameter, NoiseFitParameter
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.posterior import ParameterPosterior
+from sbmlsim.fit.sampling import PosteriorSample
 from sbmlsim.simulation.sampling.designs import designed
 from sbmlsim.simulation.scan import Dimension
 
@@ -206,6 +210,60 @@ def posterior_parameters(
     return designed(
         {"method": "posterior_parameters", "options": options, "seed": seed}, id, logger
     )
+
+
+def sample_parameters(
+    sample: PosteriorSample,
+    n: int | None = None,
+    *,
+    targets: Mapping[str, str] | None = None,
+    id: str = "sample",
+) -> Dimension:
+    """Take samples of the posterior of a fit by Markov chain Monte Carlo.
+
+    The points are the samples of the chains after their burn-in
+    (`PosteriorSample.draws`), transformed back into the units of the model,
+    thinned evenly to `n` of them: the joint posterior as the chains sampled
+    it, with its bounds, its skew and every dependence of its parameters,
+    where `posterior_parameters` draws from the normal of the Laplace
+    approximation. The design draws nothing and takes no seed. The target of
+    a parameter is the one of the samples (`FitParameter.target_id`) unless
+    `targets` maps it.
+
+    Args:
+        sample: the samples of the posterior of the fitted parameters.
+        n: the number of points, at most the samples after the burn-in
+            (`PosteriorSample.n_samples`); `None` takes every one of them.
+        targets: pid -> the target of the model, overrides the targets of the
+            samples.
+        id: the id of the dimension.
+
+    Returns:
+        The dimension.
+
+    Raises:
+        ValueError: if `n` is no positive integer or more than the samples,
+            the samples are not finite in the units of the model, a key of
+            `targets` is no parameter or two parameters have one target.
+    """
+    # the noise parameters of the error models are no targets of a model
+    sample = sample.marginal()
+    options: dict[str, Any] = {
+        "n": sample.n_samples if n is None else n,
+        "opid": sample.opid,
+        "sid": sample.sid,
+        "method": sample.method,
+        "objective": sample.objective.value,
+        "pids": list(sample.pids),
+        "scales": [s.name for s in sample.scales],
+        "values": np.asarray(sample.values, dtype=float),
+        "units": list(sample.units),
+        "defaults": list(sample.targets),
+        "draws": sample.draws,
+    }
+    if targets is not None:
+        options["targets"] = dict(targets)
+    return designed({"method": "sample_parameters", "options": options}, id, logger)
 
 
 def profile_entry(

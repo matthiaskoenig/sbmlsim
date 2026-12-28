@@ -99,6 +99,7 @@ from sbmlsim.fit.parameters import ParameterSet, ParameterSets
 from sbmlsim.fit.posterior import POSTERIOR_FILE, ParameterPosterior
 from sbmlsim.fit.report_document import FIGURES, fit_document
 from sbmlsim.fit.result import OptimizationResult, bound_warnings
+from sbmlsim.fit.sampling import SAMPLE_FILE, PosteriorSample
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.plot.chart import Chart, ChartAxis, ChartPlot
 from sbmlsim.plot.colors import normalize_color
@@ -272,6 +273,28 @@ METRIC_HEADERS: dict[str, str] = {
 #: the figures which cover a full row of the report, i.e. the goodness of fit
 #: and the Bland-Altman plot with their panel per kind and their metrics
 WIDE_PLOTS: frozenset[str] = frozenset({"goodness_of_fit", "bland_altman"})
+
+#: the table of the samples of the posterior in the results of a report
+SAMPLE_TABLE = "posterior_sample.tsv"
+
+#: the columns and the rows of a page of the figure of the marginals of the
+#: samples of the posterior, `FitReport.plot_marginals`, as the pages of the
+#: profiles
+MARGINAL_COLUMNS = 3
+MARGINAL_ROWS = 5
+
+#: the bins of the histogram of the marginal of a parameter
+MARGINAL_BINS = 30
+
+
+def marginal_page(page: int) -> str:
+    """Get the name of a page of the figure of the marginals, without its suffix.
+
+    `posterior_samples` for the first page, `posterior_samples_2` for the
+    second.
+    """
+    return "posterior_samples" if page == 1 else f"posterior_samples_{page}"
+
 
 #: resolution of the PNG copies of the figures of the report document, which
 #: LaTeX includes, see `FitReport.create`
@@ -528,6 +551,7 @@ class FitReport:
         identifiability: IdentifiabilityResult | None = None,
         fisher: FisherInformation | None = None,
         posterior: ParameterPosterior | None = None,
+        sample: PosteriorSample | None = None,
         show_titles: bool = True,
         image_format: str = "svg",
         mapping_figures: bool = True,
@@ -557,6 +581,10 @@ class FitReport:
             posterior: the Laplace posterior of the parameters, adds the
                 section of the posterior with its credible intervals and the
                 correlation of the parameters.
+            sample: the samples of the posterior of the parameters by Markov
+                chain Monte Carlo, adds the section of the samples with their
+                credible intervals, their diagnostics, the marginal of every
+                parameter and the correlation of the parameters.
             show_titles: add titles to the figures: the title of a fit
                 mapping above the panels of its figures, the title of a
                 figure or of its panel for the other figures.
@@ -597,6 +625,7 @@ class FitReport:
         self.identifiability = deepcopy(identifiability)
         self.fisher = deepcopy(fisher)
         self.posterior = deepcopy(posterior)
+        self.sample = deepcopy(sample)
         self.show_titles = show_titles
         self.image_format = image_format
         self.mapping_figures = mapping_figures
@@ -1039,6 +1068,11 @@ class FitReport:
             self._posterior_summary_df().to_csv(
                 results_dir / "posterior.tsv", sep="\t", index=False
             )
+        if self.sample:
+            self.sample.write(results_dir / SAMPLE_FILE)
+            self._sample_summary_df().to_csv(
+                results_dir / SAMPLE_TABLE, sep="\t", index=False
+            )
         if self.identifiability:
             write_text_atomic(
                 results_dir / "identifiability.json",
@@ -1272,6 +1306,16 @@ class FitReport:
             "Standard deviation of the posterior in the space the optimizer "
             "searches the parameter in, e.g. of its decadic logarithm."
         ),
+        "median": "Median of the samples of the posterior.",
+        "ess": (
+            "Effective sample size: the number of independent samples the "
+            "chains are worth, from their autocorrelation. Below 400 the "
+            "posterior is sampled too little."
+        ),
+        "rhat": (
+            "Rank-normalized split R-hat: near 1 for chains which sample one "
+            "distribution, above 1.01 the chains did not mix."
+        ),
         "q0.025": "Lower end of the 95 % credible interval of the posterior.",
         "q0.975": "Upper end of the 95 % credible interval of the posterior.",
         "target": "The entity of the model the parameter sets.",
@@ -1295,6 +1339,10 @@ class FitReport:
             "Profile likelihood of every parameter: the cost with the parameter "
             "fixed and the other parameters optimized, the threshold of the "
             "confidence level and the confidence interval"
+        ),
+        "posterior_samples": (
+            "Marginal of every parameter in the samples of the posterior after "
+            "the burn-in, with the fitted value"
         ),
         "traces": "Cost of the optimizers over their steps",
         "waterfall": "Cost of the optimization runs, ordered",
@@ -1321,6 +1369,13 @@ class FitReport:
             "which stays below it up to a bound is practically "
             "non-identifiable; a flat profile is structurally "
             "non-identifiable, the parameter is compensated by the others."
+        ),
+        "posterior_samples": (
+            "One histogram per parameter of its samples after the burn-in, on "
+            "the scale the parameter was sampled in; the vertical line is the "
+            "fitted value. A marginal which piles up at an end of its axis is "
+            "cut off by a bound, one with two humps has two modes; neither is "
+            "described by a normal approximation."
         ),
         "traces": (
             "The cost of every optimization run over its steps. Runs which "
@@ -1663,6 +1718,9 @@ class FitReport:
         if self.posterior:
             files.append({"href": POSTERIOR_FILE, "label": POSTERIOR_FILE})
             files.append({"href": "posterior.tsv", "label": "posterior.tsv"})
+        if self.sample:
+            files.append({"href": SAMPLE_FILE, "label": SAMPLE_FILE})
+            files.append({"href": SAMPLE_TABLE, "label": SAMPLE_TABLE})
         if self.identifiability:
             files.append(
                 {"href": "identifiability.json", "label": "identifiability.json"}
@@ -1832,6 +1890,7 @@ class FitReport:
             "identifiability": self._identifiability_context(plots_dir),
             "fisher": self._fisher_context(),
             "posterior": self._posterior_context(),
+            "sample": self._sample_context(plots_dir),
             "priors": self._priors_context(),
             "groupings": self._groupings_context(plots_dir),
             "files": files,
@@ -2158,6 +2217,209 @@ class FitReport:
             **self._correlation_context(posterior.pids, posterior.correlation),
         }
 
+    def _sample_summary_df(self) -> pd.DataFrame:
+        """Get the table of the samples of the posterior with the units of the report.
+
+        Raises:
+            ValueError: if the report has no samples.
+        """
+        if self.sample is None:
+            raise ValueError("The report has no samples of the posterior.")
+        df = self.sample.summary_df
+        units = self.display_units
+        df["unit"] = [
+            units.get(pid, unit)
+            for pid, unit in zip(df["parameter"], df["unit"], strict=True)
+        ]
+        return df
+
+    def _sample_context(self, plots_dir: Path) -> dict[str, Any] | None:
+        """Collect what the samples of the posterior of the report show."""
+        sample = self.sample
+        if sample is None:
+            return None
+        df = self._sample_summary_df()
+        if list(df["target"]) == list(df["parameter"]):
+            df = df.drop(columns="target")
+        scales = {s.name for s in sample.scales}
+        info: dict[str, Any] = {
+            "parameter set": sample.sid,
+            "sampler": sample.method,
+            "objective": sample.objective.value,
+            "parameter scale": (
+                scales.pop() if len(scales) == 1 else "per parameter in the table"
+            ),
+            "data points": str(sample.n),
+        }
+        if sample.objective is ObjectiveType.LEAST_SQUARES:
+            info["residual variance"] = f"{sample.sigma2:.4g}"
+        info["chains"] = str(sample.n_chains)
+        info["samples per chain"] = str(int(sample.chains.shape[1]) - 1)
+        info["burn-in"] = str(sample.burn_in)
+        info["samples after burn-in"] = str(sample.n_samples)
+        info["evaluations"] = str(sample.evaluations)
+        info["seconds"] = f"{sample.seconds:.1f}"
+        if "seed" in sample.settings:
+            info["seed"] = str(sample.settings["seed"])
+        if sample.nuts is not None:
+            if "tuned" in sample.nuts:
+                info["tuned iterations"] = str(sample.nuts["tuned"])
+            info["divergences"] = str(sum(sample.nuts.get("divergences", ())))
+        info["credible level"] = "95%"
+        return {
+            "info": info,
+            "objective": sample.objective.value,
+            # the problems of the samples are clauses, the page shows sentences
+            "problems": [
+                f"{problem[:1].upper()}{problem[1:]}." for problem in sample.problems
+            ],
+            "columns": self._analysis_columns(df),
+            "rows": self._analysis_rows(df, sample.scales, "sd"),
+            "plots": self._marginal_page_plots(plots_dir),
+            **self._correlation_context(sample.pids, sample.correlation),
+        }
+
+    def marginal_pages(self) -> list[list[str]]:
+        """Get the parameters of every page of the figure of the marginals.
+
+        A page has at most `MARGINAL_ROWS` rows of `MARGINAL_COLUMNS`
+        marginals, in the order of the parameters of the samples; the
+        elements of a network, which the tables show as one row per array,
+        have none.
+
+        Returns:
+            The ids of the parameters of every page, none without samples.
+        """
+        if self.sample is None:
+            return []
+        grouped = {p.pid for _, members in self._grouping[1] for p in members}
+        pids = [pid for pid in self.sample.pids if pid not in grouped]
+        size = MARGINAL_ROWS * MARGINAL_COLUMNS
+        return [pids[start : start + size] for start in range(0, len(pids), size)]
+
+    def marginal_figures(self) -> list[tuple[str, str]]:
+        """Get the pages of the figure of the marginals with their captions.
+
+        The pages are `posterior_samples`, `posterior_samples_2` and so on,
+        see `marginal_page`; the caption of a page among several names the
+        page and its parameters.
+
+        Returns:
+            The name of every page, its file without the suffix, and its
+            caption without a full stop; none without samples.
+        """
+        pages = self.marginal_pages()
+        caption = self.PLOT_CAPTIONS["posterior_samples"]
+        if len(pages) == 1:
+            return [(marginal_page(1), caption)]
+        return [
+            (
+                marginal_page(page),
+                f"{caption}, page {page} of {len(pages)}: {pids[0]} to {pids[-1]}",
+            )
+            for page, pids in enumerate(pages, start=1)
+        ]
+
+    def _marginal_page_plots(self, plots_dir: Path) -> list[dict[str, Any]]:
+        """Get the pages of the figure of the marginals which were created.
+
+        The first page has the hint how to read the marginals.
+        """
+        return [
+            self._plot(
+                plots_dir,
+                name,
+                caption=caption,
+                hint=self.PLOT_HINTS["posterior_samples"] if page == 1 else "",
+                wide=False,
+            )
+            for page, (name, caption) in enumerate(self.marginal_figures(), start=1)
+            if (plots_dir / f"{name}.{self.image_format}").exists()
+        ]
+
+    def plot_marginals(self, path: Path | None = None, page: int = 1) -> Chart:
+        """Plot the marginal of every parameter in the samples of the posterior.
+
+        One plot per parameter: the histogram of its samples after the
+        burn-in in the units of the model, in bins of equal width in the
+        space the parameter was sampled in (on a logarithmic axis for a
+        parameter sampled as a logarithm), and a vertical line at the fitted
+        value.
+
+        Args:
+            path: the file of the figure, see `_save_chart`; not saved without.
+            page: the page of the marginals to draw, counted from 1, see
+                `marginal_pages`.
+
+        Returns:
+            The figure.
+
+        Raises:
+            ValueError: if the report has no samples or not the page.
+        """
+        sample = self.sample
+        if sample is None:
+            raise ValueError("The report has no samples of the posterior.")
+        pages = self.marginal_pages()
+        if not 1 <= page <= len(pages):
+            raise ValueError(
+                f"The marginals of '{sample.opid}' have {len(pages)} pages, "
+                f"not a page {page}."
+            )
+        from sbmlsim.sensitivity.plots import histogram
+
+        pids = pages[page - 1]
+        title = f"Posterior samples '{sample.opid}' ({sample.method})"
+        if len(pages) > 1:
+            title = f"{title}, page {page} of {len(pages)}"
+        ncols = max(1, min(MARGINAL_COLUMNS, len(pids)))
+        nrows = int(np.ceil(len(pids) / ncols))
+        chart = Chart(
+            330.0 * ncols,
+            270.0 * nrows,
+            title=title if self.show_titles else None,
+            rows=nrows,
+            columns=ncols,
+        )
+        draws = sample.draws
+        units = self.display_units
+        for k, pid in enumerate(pids):
+            j = sample.pids.index(pid)
+            scale = sample.scales[j]
+            unit = units.get(pid, sample.units[j])
+            plot = chart.plot(
+                k // ncols,
+                k % ncols,
+                title=pid if self.show_titles else None,
+                x=ChartAxis(
+                    label=f"{pid} [{unit or 'model'}]",
+                    scale="log" if scale.is_log else "linear",
+                ),
+                y=ChartAxis(label="samples", min=0.0),
+                legend=k == 0,
+            )
+            # the bins are the ones of the space of the sampler
+            bins = histogram(draws[:, j], MARGINAL_BINS)
+            if bins is not None:
+                plot.histogram(
+                    np.asarray(scale.from_scale(np.asarray(bins["edges"]))),
+                    bins["counts"],
+                    color="#1f77b4",
+                    fill_opacity=0.5,
+                    label="samples",
+                )
+            plot.rule(
+                float(sample.values[j]),
+                orientation="vertical",
+                line="dashed",
+                width=1.5,
+                color="#000000",
+                label="fitted value",
+            )
+        if path is not None:
+            self._save_chart(chart, path)
+        return chart
+
     def _priors_context(self) -> dict[str, Any] | None:
         """Collect the priors of the parameters and their correlation.
 
@@ -2429,6 +2691,11 @@ class FitReport:
             self.plot_grouping(grouping, plots_dir)
         if self.mapping_figures:
             self.plot_mapping(output_dir=plots_dir)
+        # the marginals are cheap, a report without mapping figures has them
+        for page, (name, _) in enumerate(self.marginal_figures(), start=1):
+            self.plot_marginals(
+                path=plots_dir / f"{name}.{self.image_format}", page=page
+            )
         if self.identifiability:
             plot_all(
                 self.identifiability,
