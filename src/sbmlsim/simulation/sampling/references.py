@@ -16,6 +16,8 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
+import numpy as np
+
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.sampling.distributions import Number
@@ -118,6 +120,49 @@ def references(
             loaded.uinfo.ureg.Quantity(magnitude, unit) if unit else magnitude
         )
     return values
+
+
+def reference_matrix(
+    model: ModelLike, targets: Sequence[str], simulations: Sequence[Simulation]
+) -> np.ndarray:
+    """Evaluate the same targets at independent simulation starts in model units.
+
+    Each row corresponds to one simulation, each column to one target, in
+    caller order. The model's changes are defaults, just as in references().
+    Use the scalar protocol for older bindings or different seeds.
+    """
+    if not simulations:
+        return np.empty((0, len(targets)), dtype=float)
+    loaded = _loaded(model)
+    scan = planner()
+    native = getattr(scan, "reference_matrix", None)
+    seed = simulations[0].seed
+    if native is None or any(sim.seed != seed for sim in simulations):
+        result = np.empty((len(simulations), len(targets)), dtype=float)
+        for i, sim in enumerate(simulations):
+            values = references(loaded, targets, sim)
+            result[i] = [getattr(values[k], "magnitude", values[k]) for k in targets]
+        return result
+
+    check_draws_seed([loaded], seed)
+    columns = list(dict.fromkeys(targets))
+    request: dict[str, Any] = {
+        "contract": "references/1",
+        "targets": columns,
+        **changes_of_models([loaded]),
+    }
+    if seed is not None:
+        request["seed"] = seed
+    with_host_units(request)
+    definitions = [jsonable(sim.definition()) for sim in simulations]
+    try:
+        matrix = native(request, definitions, _engine_model(loaded))
+    except scan.ScanError as err:
+        raise scan_error(err) from err
+    if len(columns) != len(targets):
+        positions = {key: i for i, key in enumerate(columns)}
+        return matrix[:, [positions[key] for key in targets]]
+    return matrix
 
 
 def parameters_of(
