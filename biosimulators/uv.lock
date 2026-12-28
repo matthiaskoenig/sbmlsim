@@ -74,7 +74,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "biosimulators-utils", extras = ["sbml", "logging"], specifier = "==0.2.3" },
-    { name = "sbmlsim", specifier = ">=0.90.0" },
+    { name = "sbmlsim", specifier = ">=0.91.0" },
     { name = "setuptools", specifier = ">=84.1.0" },
     { name = "standard-imghdr", specifier = "==3.13.0" },
 ]
@@ -837,7 +837,7 @@ wheels = [
 
 [[package]]
 name = "sbmlsim"
-version = "0.90.0"
+version = "0.91.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
@@ -852,9 +852,9 @@ dependencies = [
     { name = "sympy" },
     { name = "xarray" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cb/e8/c3eba9ceafd269f15f45b248bbcf0ab3ace96f168a425f4a5ae0cfd48328/sbmlsim-0.90.0.tar.gz", hash = "sha256:49029545ab9516dd23b20e7cd20dc7d2a5804abd47656638f8d598a8349b9a1a", size = 9136564, upload-time = "2026-12-27T21:28:11.643Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/97/a91ec28bb02548167c64187d7612d83eae0ce87f2abeea0ec944e04c01a8/sbmlsim-0.91.0.tar.gz", hash = "sha256:8f297f9a16d5c7462343f1e4bd669ff40950a6b7347d564f81cbf493b339fb36", size = 9166814, upload-time = "2026-12-28T12:14:16.652Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/ed/c44dcbdb969899a85d1e509f633c91ffc3d31db9f924ac5a26a2ed68142d/sbmlsim-0.90.0-py3-none-any.whl", hash = "sha256:7394a4a1498129741a5ce231a35085086ff5a69aa270a80293982c07540ad2bf", size = 1920574, upload-time = "2026-12-27T21:28:09.689Z" },
+    { url = "https://files.pythonhosted.org/packages/70/e8/42130eeaad6396c3ddb4e27904eaacc3bab93cdd96e59b540171f890e142/sbmlsim-0.91.0-py3-none-any.whl", hash = "sha256:ff86081db455b187871ece20592546b304c40c05f71a748a021ecdb11df103a9", size = 1940833, upload-time = "2026-12-28T12:14:14.374Z" },
 ]
 
 [[package]]
