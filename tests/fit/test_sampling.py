@@ -110,18 +110,34 @@ def test_the_sampler_of_the_gradient_reports_its_adaptation(
     assert fit["adaptive_parallel_tempering"].n_chains == 1
 
 
+@pytest.mark.parametrize(
+    ("method", "options"),
+    [("ensemble", {}), ("nuts", {"nuts": {"tune": 60, "mass_matrix": "dense"}})],
+)
 def test_a_seed_gives_the_same_samples_on_any_number_of_threads(
-    tmp_path: Path,
+    tmp_path: Path, method: str, options: dict[str, Any]
 ) -> None:
     problem, settings = _fit(tmp_path)
     pset = _pset(problem, [1.2, 2.0])
     samples = [
-        posterior_sample(problem, settings, pset, samples=40, seed=7, n_cores=n)
-        for n in (1, 2)
+        posterior_sample(
+            problem,
+            settings,
+            pset,
+            method=method,
+            samples=40,
+            seed=7,
+            n_cores=n,
+            **options,
+        )
+        for n in (1, 2, 4)
     ]
-    np.testing.assert_array_equal(samples[0].chains, samples[1].chains)
+    for sample in samples[1:]:
+        np.testing.assert_array_equal(samples[0].chains, sample.chains)
     assert samples[0].settings["seed"] == 7
-    other = posterior_sample(problem, settings, pset, samples=40)
+    other = posterior_sample(
+        problem, settings, pset, method=method, samples=40, **options
+    )
     assert not np.array_equal(other.chains, samples[0].chains)
 
 

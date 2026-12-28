@@ -34,7 +34,8 @@ The samplers (`method`):
   the price of the sensitivities of every point. It needs a problem whose
   curves have sensitivities. A batch of it is the next step of every chain,
   so its chains are simulated next to each other on the threads of the
-  engine.
+  engine, and its mass matrix starts at the covariance of the Laplace
+  approximation of the parameter set.
 
 The chains are diagnosed by sbmlsim-core: the burn-in of the Geweke test, the
 effective sample size from the integrated autocorrelation time and the
