@@ -779,7 +779,12 @@ class SimulationExperiment:
 
             # run simulations (sets self._results)
             self._results_released = False
-            with clock.phase(Phase.SIMULATIONS, "simulations", len(self._tasks)):
+            from sbmlsim.simulator.scan_core import equilibration_batch
+
+            with (
+                clock.phase(Phase.SIMULATIONS, "simulations", len(self._tasks)),
+                equilibration_batch(),
+            ):
                 self._run_tasks(
                     simulator,
                     reduced_selections=reduced_selections,

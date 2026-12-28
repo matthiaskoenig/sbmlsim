@@ -14,14 +14,14 @@ from copy import copy, deepcopy
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from sbmlsim.console import console
 from sbmlsim.engine import CORE, check_removed, core_module, import_core
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
-from sbmlsim.fit.core_problem import DERIVE, core_call, document_problem
+from sbmlsim.fit.core_problem import DERIVE, CoreInputs, core_call, document_problem
 from sbmlsim.fit.derived import (
     DerivedChanges,
     GroupDerivedChanges,
@@ -47,6 +47,7 @@ from sbmlsim.fit.objects import (
     EXTERNAL_PREFIX,
     GSD_ERROR,
     UNUSED_KINDS,
+    FitDataInitialized,
     FitMapping,
     FitMappingCollection,
     FitParameter,
@@ -385,6 +386,41 @@ class _Observation:
     observed: bool = False
     positions: np.ndarray | None = None
     dim_values: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
+class _Reference:
+    """A mapping's original measurements in model units, before any row selection."""
+
+    mapping: FitMapping
+    observation: _Observation
+    data: FitDataInitialized
+    x: np.ndarray
+    y: np.ndarray
+    weight: float | None
+
+
+@dataclass(frozen=True)
+class _SelectedRows:
+    """The parts of a mapping that depend on the accepted measurements."""
+
+    x: np.ndarray
+    y: np.ndarray
+    left_out: np.ndarray
+    keeps_errors: bool
+    rows: np.ndarray
+    errors: np.ndarray | None
+    error_type: str | None
+    log_errors: np.ndarray | None
+    counts: np.ndarray | None
+    measured: np.ndarray | None
+    noise: NoiseModel | None
+    observable: ObservableModel | None
+    weight: np.ndarray
+    points: np.ndarray
+    curve: float
+    count_weights: np.ndarray | None
+    counts_differ: bool
 
 
 def _left_dimensions(scan: Scan | None, sel: dict[str, Any]) -> list[str]:
@@ -804,6 +840,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: the problem of sbmlsim-core which every evaluation runs on, built by
         #: `initialize`, see `core`
         self._core: Any = None
+        self._core_inputs: CoreInputs | None = None
         #: the document `fitproblem/1` of the initialized problem, see `document`
         self._document: dict[str, Any] | None = None
         #: the problems of sbmlsim-core a fit runs on, by their threads and the
@@ -1157,9 +1194,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.plans: list[Plan] = []
         #: the scan of the task of every mapping, `None` for a simulation
         self.scans: list[Scan | None] = []
-        #: the start of every simulation in the time of the data and its
-        #: tolerance, see `_start_of_data`
-        self._data_starts: dict[tuple[int, int], tuple[float, float]] = {}
         #: the points of the scan of every mapping, see `_Observation`
         self._positions: list[np.ndarray | None] = []
         #: the values of the dimension of every mapping of values over a
@@ -1488,42 +1522,19 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         # Build new runtime state without changing a usable existing problem.
         # Native models stay in the old runtime; initialization creates new ones.
-        candidate = self._candidate(None)
-        candidate._initialize_inplace(settings)
-        # the rows before the first dose of a value > 0 are left out where the
-        # model is 0 at the start of the simulation, which an initialization
-        # with them evaluates, see `ErrorModel.on_predose`
-        zeros = candidate._predose_zeros_at_start()
-        if zeros:
-            candidate = self._candidate(zeros)
-            candidate._initialize_inplace(settings)
-        self.__dict__.clear()
-        self.__dict__.update(candidate.__dict__)
-
-    #: the rows before the first dose where the model is 0 at the start of the
-    #: simulation, by the name of the mapping, `None` before they are
-    #: evaluated, see `_predose_zeros_at_start`
-    _predose_zeros: dict[str, np.ndarray] | None = None
-
-    def _candidate(self, predose_zeros: dict[str, np.ndarray] | None) -> Self:
-        """Get a copy of the problem to initialize, with its own runtime state.
-
-        Args:
-            predose_zeros: the rows before the first dose of every mapping
-                where the model is 0 at the start of the simulation, by the
-                name of the mapping, `None` before they are evaluated, see
-                `_predose_zeros_at_start`.
-        """
         candidate = object.__new__(type(self))
         candidate.__dict__ = self.__dict__.copy()
-        candidate.xmodel = self.xmodel.copy()
         candidate.mapping_collections = deepcopy(self.mapping_collections)
-        candidate._predose_zeros = predose_zeros
-        return candidate
+        candidate._initialize_inplace(settings)
+        self.__dict__ = candidate.__dict__
 
     def _initialize_inplace(self, settings: FitSettings) -> None:
         """Build an isolated candidate runtime, committed only after success."""
         self.settings = settings
+        self._core = None
+        self._document = None
+        self._core_inputs = None
+        self._fit_handles = {}
         # the noise parameters of the error models are added again below, with
         # the starts of their error models, and the prior is the one of them
         self._set_parameters(self.model_parameters)
@@ -1567,9 +1578,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         # the parameter. The filters need the `FitMapping`, which the problem
         # does not keep, so they are evaluated while it is in scope
         selected_mappings: dict[int, set[int]] = {}
-        # the error model, the error group and the rows of the data of every
-        # resolved mapping, see `_add_error_models`
-        error_specs: list[tuple[ErrorModel | None, str | None, np.ndarray]] = []
+        references: list[_Reference] = []
 
         # A task shared by several mappings uses the simulation of its first
         # row. Discard the name lookup when building the problem is complete.
@@ -1750,322 +1759,17 @@ class OptimizationProblem(ObjectJSONEncoder):
                     # Changes to baseline, which is the first point
                     y_ref = y_ref - y_ref[0]
 
-                # a log-normal noise which excludes the values which are not
-                # positive or the rows before the first dose leaves them out,
-                # see `ErrorModel.on_nonpositive` and `ErrorModel.on_predose`;
-                # they are left out of the errors as well, as rows of no value
-                predose_at = (
-                    self._start_of_data(model, simulation)
-                    if self._has_predose_rows(settings, mapping, timecourse, obs_xid)
-                    else None
-                )
-                zeros = np.zeros(np.shape(y_ref), dtype=bool)
-                if predose_at is not None and self._predose_zeros:
-                    zeros[self._predose_zeros.get(f"{sid}.{mapping_id}", [])] = True
-                nonpositive, keeps_errors = self._left_out_rows(
-                    settings,
-                    mapping,
-                    mapping_collection.kind,
-                    x_ref,
-                    predose_at,
-                    zeros,
-                    y_ref,
-                    f"{sid}.{mapping_id}",
-                )
-                # the values of the rows which the errors are converted with
-                y_rows = np.array(data_ref.y.magnitude, dtype=float)
-                y_rows[nonpositive] = np.nan
-
-                # the errors which the data has, the others are filled for the
-                # weights, see `y_errors_measured`
-                y_measured: np.ndarray | None = None
-                # --- errors on data ---
-                # every error is a standard deviation: an SD is used, else an SE
-                # is converted with the count of its row, `SE * sqrt(count)`;
-                # a geometric SD is the SD of the logarithm, `log(gsd)`, from
-                # which the SD of the point follows, see `_sd_of_log_sd`
-                y_counts = None if data_ref.count is None else np.array(data_ref.count)
-                y_ref_err = None
-                y_ref_err_type: str | None = None
-                y_ref_log_err: np.ndarray | None = None
-                if data_ref.y_gsd is not None:
-                    y_ref_log_err = _log_sd_of_gsd(
-                        np.array(data_ref.y_gsd.to("dimensionless").magnitude),
-                        y_rows,
-                        f"{sid}.{mapping_id}",
-                    )
-                    y_ref_err = np.array(y_ref_log_err)
-                    y_ref_err_type = GSD_ERROR
-                elif data_ref.y_sd is not None:
-                    y_ref_err = np.array(data_ref.y_sd.to(obs_y_unit).magnitude)
-                    y_ref_err_type = "SD"
-                elif data_ref.y_se is not None:
-                    y_ref_err = _sd_of_se(
-                        np.array(data_ref.y_se.to(obs_y_unit).magnitude),
-                        y_counts,
-                        np.where(np.isnan(y_rows), np.nan, y_ref),
-                        f"{sid}.{mapping_id}",
-                    )
-                    y_ref_err_type = "SD"
-                if y_ref_err is not None and nonpositive.size:
-                    # the error of a left out row neither fills the missing
-                    # errors nor makes the mapping one with errors
-                    y_ref_err = np.array(y_ref_err, dtype=float)
-                    y_ref_err[nonpositive] = np.nan
-
-                # handle special case of all NaN
-                if y_ref_err is not None and np.all(np.isnan(y_ref_err)):
-                    y_ref_err = None
-                    y_ref_err_type = None
-
-                # handle missing data (0.0 and NaN)
-                if y_ref_err is not None:
-                    # remove 0.0 from y-error
-                    y_ref_err[(y_ref_err == 0.0)] = np.nan
-                    if np.all(np.isnan(y_ref_err)):
-                        # handle special case of all NaN errors
-                        logger.warning(
-                            "Errors are all NaN '%s.%s' y data: '%s'",
-                            sid,
-                            mapping_id,
-                            y_ref_err,
-                        )
-                        y_ref_err = None
-                        y_ref_err_type = None
-                    else:
-                        # FIXME: this must be based on coefficient of variation
-                        # some NaNs could exist (err is maximal error of all points)
-                        y_measured = ~np.isnan(y_ref_err)
-                        y_ref_err[np.isnan(y_ref_err)] = np.nanmax(y_ref_err)
-                if y_ref_err_type == GSD_ERROR:
-                    # the errors are the SD of the logarithm, a missing one is
-                    # the largest relative error of the mapping
-                    y_ref_log_err = y_ref_err
-                    if y_ref_log_err is not None:
-                        y_ref_err = _sd_of_log_sd(
-                            y_ref_log_err, np.array(data_ref.y.magnitude)
-                        )
-                    else:
-                        y_ref_err_type = None
-
-                if (
-                    observable_model is not None
-                    and observable_model.placeholders
-                    and len(observable_model.placeholder_values) != len(y_ref)
-                ):
-                    raise ValueError(
-                        f"{sid}.{mapping_id}: the observable model has the "
-                        f"placeholder values of "
-                        f"'{len(observable_model.placeholder_values)}' "
-                        f"measurements, but the reference data has "
-                        f"'{len(y_ref)}' values."
-                    )
-
-                # remove NaN from y-data
-                nonnan_mask = ~np.isnan(y_ref)
-                if not np.all(nonnan_mask):
-                    logger.debug(
-                        "Removing NaN values in '%s.%s' y data: '%s'",
-                        sid,
-                        mapping_id,
-                        y_ref,
-                    )
-                nonnan_mask[nonpositive] = False
-                x_left_out = x_ref[nonpositive]
                 curve_start = _curve_start(
                     mapping,
                     given_start,
                     x_ref[~np.isnan(y_ref)] if timecourse and obs_xid == TIME else None,
                     f"{sid}.{mapping_id}",
                 )
-                x_rows_all, y_rows_all = x_ref, y_ref
-                x_ref = x_ref[nonnan_mask]
-                y_ref = y_ref[nonnan_mask]
-                # only the training data enters the cost, the normalized
-                # residuals of other data with a zero mean are not finite
-                if (
-                    mapping_collection.kind is MappingKind.TRAINING
-                    and self.residual
-                    in {ResidualType.NORMALIZED, ResidualType.NORMALIZED_TO_BASELINE}
-                    and (y_ref.size == 0 or np.mean(y_ref) == 0.0)
-                ):
-                    raise ValueError(
-                        f"{sid}.{mapping_id}: normalized residuals require "
-                        "training data with a nonzero mean."
+                references.append(
+                    _Reference(
+                        mapping, observation, data_ref, x_ref, y_ref, weight_curve_user
                     )
-                if observable_model is not None:
-                    observable_model = observable_model.select(nonnan_mask)
-                noise = mapping.noise
-                if noise is not None and (
-                    not noise.placeholders
-                    or len(noise.placeholder_values) == nonnan_mask.size
-                ):
-                    # a noise model of other measurements is reported by the
-                    # log-likelihood
-                    noise = noise.select(nonnan_mask)
-                noise_selections = _noise_selections(
-                    model, noise, f"{sid}.{mapping_id}"
                 )
-                if noise_selections and not timecourse:
-                    raise ValueError(
-                        f"{sid}.{mapping_id}: the noise model reads the "
-                        f"selections {list(noise_selections)}, which are "
-                        f"timecourses and have no value at the data of a mapping "
-                        f"of the kind '{observation.kind.value}'."
-                    )
-                selections_set.update(noise_selections)
-                if y_ref_log_err is not None:
-                    y_ref_log_err = y_ref_log_err[nonnan_mask]
-                if y_ref_err is not None:
-                    y_ref_err = y_ref_err[nonnan_mask]
-                    y_measured = (
-                        np.ones(y_ref_err.shape, dtype=bool)
-                        if y_measured is None
-                        else y_measured[nonnan_mask]
-                    )
-                if y_counts is not None:
-                    y_counts = y_counts[nonnan_mask]
-
-                # at this point all x_ref, y_ref and y_ref_err must be finite,
-                # but for a time `inf`, which is the steady state
-                for data_key, data in [
-                    ("x_ref", x_ref),
-                    ("y_ref", y_ref),
-                    ("y_ref_err", y_ref_err),
-                ]:
-                    if data is None:
-                        # no error data on the mapping
-                        continue
-                    if data_key == "x_ref" and scalar:
-                        # a value per simulation has no x
-                        continue
-                    if data_key == "x_ref" and obs_xid == "time":
-                        data = data[~np.isposinf(data)]
-                    if np.any(~np.isfinite(data)):
-                        raise ValueError(
-                            f"{mapping_collection}.{mapping_id}: NaN or INF in "
-                            f"'{data_key}': '{data}'"
-                        )
-
-                if observation.dim_values is not None:
-                    # the values of the dimension are matched to the x of the
-                    # reference, which they must cover like the time does; an
-                    # end value is matched within the rounding of a unit
-                    # conversion, e.g. 1.001 g are 1000.9999999999999 mg
-                    values = observation.dim_values
-                    low, high = float(values.min()), float(values.max())
-                    at_end = np.isclose(x_ref, low, rtol=END_RTOL, atol=0.0) | (
-                        np.isclose(x_ref, high, rtol=END_RTOL, atol=0.0)
-                    )
-                    outside = x_ref[((x_ref < low) | (x_ref > high)) & ~at_end]
-                    if outside.size:
-                        raise ValueError(
-                            f"{sid}.{mapping_id}: the data has the x values "
-                            f"{outside.tolist()}, which are outside of the values "
-                            f"{values.tolist()} of '{obs_xid}' along the dimension "
-                            f"'{observation.dim}' of the scan of its task."
-                        )
-                    x_ref = np.clip(x_ref, low, high)
-
-                # --- WEIGHTS ---
-
-                # weight points (default to 1.0)
-                weight_points: np.ndarray
-                if self.weighting_points == WeightingPointsType.NO_WEIGHTING:
-                    # local weights are by default 1.0
-                    weight_points = np.ones_like(y_ref)
-
-                elif self.weighting_points == WeightingPointsType.ERROR_WEIGHTING:
-                    # Challenging to combine datasets with errors and without
-                    # due to the weighting based on the error
-
-                    if y_ref_err is not None:
-                        # Scale with coefficient of variation (1/CV)
-                        # the larger the error, the smaller the weight
-                        # weight_points = 1.0 / y_ref_err
-                        # CV = SD/mean; scaling with 1/CV (CV=1 -> w=1; CV=0.1 -> w=10);
-                        # The weighting must be normalized to the curve!, i.e. be a
-                        # unitless quantity approximately the same for the different
-                        # datasets.
-                        weight_points = np.abs(y_ref / y_ref_err)
-                        # weight_points = 1.0 / y_ref_err  # scale with error;
-                    else:
-                        # Weights must be comparable to datasets with data (1/CV)
-                        # Assuming an error with CV of 0.5 -> w=2, the mappings
-                        # without errors are in the report of the problem
-                        weight_points = 2 * np.ones_like(y_ref)
-
-                else:
-                    raise ValueError(
-                        f"Unsupported WeightingPointsType: '{self.weighting_points}'"
-                    )
-
-                # curve weight
-                weight_curve: float = 1.0
-                # the count of every row as its weight, see `weights_counts`
-                weight_counts: np.ndarray | None = None
-                count_differs = False
-                if WeightingCurvesType.MAPPING in self.weighting_curves:
-                    if weight_curve_user is None:
-                        raise ValueError(
-                            f"{sid}.{mapping_id}: weight of mapping is required."
-                        )
-                    # the weight of a mapping without one is its count, which
-                    # may differ per row; only the weighted least squares reads
-                    # the weights, a likelihood or a posterior is the one of
-                    # sbmlsim 0.59
-                    reads_count = (
-                        self.objective is ObjectiveType.LEAST_SQUARES
-                        and mapping_collection.use_mapping_weights
-                        and mapping.count_differs
-                    )
-                    if reads_count and (
-                        self.settings_initialized.count_weighting
-                        is CountWeightingType.ROW
-                    ):
-                        # the counts of the points with a value, after the
-                        # filter: counts which differ only in rows without a
-                        # value are the count of the curve, as a count of
-                        # every row is
-                        fitted = (
-                            np.unique(np.asarray(y_counts, dtype=float))
-                            if y_counts is not None
-                            else np.empty(0)
-                        )
-                        if (
-                            len(fitted) == 1
-                            and np.isfinite(fitted[0])
-                            and fitted[0] > 0
-                        ):
-                            weight_curve = weight_curve * float(fitted[0])
-                        else:
-                            count_differs = True
-                            weight_counts = _row_count_weights(
-                                y_counts, f"{sid}.{mapping_id}", mapping
-                            )
-                    else:
-                        weight_curve = weight_curve * weight_curve_user
-                        if reads_count:
-                            count_differs = True
-                            logger.warning(
-                                "%s: %s",
-                                f"{sid}.{mapping_id}",
-                                mapping.count_weight_warning(),
-                            )
-                if WeightingCurvesType.POINTS in self.weighting_curves:
-                    weight_curve = weight_curve / len(y_ref)
-                # if WeightingCurvesType.MEAN in self.weighting_curves:
-                #     weight_curve = weight_curve_user / np.mean(y_ref)
-
-                # total weight (apply local weighting & user defined weighting)
-                # w{k} * w{k,i}, times the count of every row for a mapping
-                # weighted by them
-                weight = weight_curve * weight_points
-                if weight_counts is not None:
-                    weight = weight * weight_counts
-                if np.any(weight < 0):
-                    raise ValueError("Negative weights encountered.")
-
                 selections: list[str] = list(selections_set)
 
                 # lookup maps
@@ -2103,58 +1807,53 @@ class OptimizationProblem(ObjectJSONEncoder):
                 self._positions.append(observation.positions)
                 self._dimension_values.append(observation.dim_values)
                 self._observed.append(observation.observed)
-                self.x_references.append(x_ref)
-                self.x_left_out.append(np.asarray(x_left_out, dtype=float))
                 self.curve_starts.append(curve_start)
                 self.mapping_starts.append(given_start is not None)
-                self._keeps_noise_of_errors.append(keeps_errors)
-                if predose_at is not None and self._predose_zeros is None:
-                    # the rows before the first dose of a value > 0 are kept,
-                    # the model at the start decides (`_predose_zeros_at_start`)
-                    rows = ~np.isnan(y_rows_all) & (y_rows_all > 0.0)
-                    rows &= _at_start(x_rows_all, predose_at)
-                    rows &= nonnan_mask
-                    if rows.any():
-                        self._predose_candidates[len(self.x_left_out) - 1] = (
-                            f"{sid}.{mapping_id}",
-                            np.flatnonzero(rows),
-                            np.flatnonzero(rows[nonnan_mask]),
-                        )
-                self.y_references.append(y_ref)
-                self.y_errors.append(y_ref_err)
-                self.y_errors_type.append(y_ref_err_type)
-                self.y_errors_log.append(y_ref_log_err)
-                self.y_counts.append(y_counts)
-                self.y_errors_measured.append(y_measured)
-                self.noise_models.append(noise)
-                error_specs.append(
-                    (
-                        mapping.error_model,
-                        mapping.error_group,
-                        np.flatnonzero(nonnan_mask),
-                    )
-                )
-                self.noise_selections.append(noise_selections)
-                self.observable_models.append(observable_model)
-                # weights
-                self.weights.append(weight)
-                self.weights_points.append(weight_points)
-                self.weights_curves.append(weight_curve)
-                self.weights_counts.append(weight_counts)
-                self.counts_differ.append(count_differs)
 
-                logger.debug(
-                    "%s.%s: weight_curve=%s, weight_points=%s",
-                    sid,
-                    mapping_id,
-                    weight_curve,
-                    weight_points,
-                )
-
-        self._add_error_models(settings, error_specs)
-        # initial parameter values of the models
-        self._store_model_parameters()
         self._group_mappings()
+        # The scan and the units of its observations do not depend on which
+        # measurements the two pre-dose probes retain. Plan each group once.
+        self.plans = [
+            simulation_plan(
+                self.models[g[0]], self.simulations[g[0]], model_changes=False
+            )
+            for g in self.mapping_groups
+        ]
+        starts: list[tuple[float, float] | None] = [None] * len(references)
+        for group, plan in zip(self.mapping_groups, self.plans, strict=True):
+            for k in group:
+                ref = references[k]
+                if self._has_predose_rows(
+                    settings,
+                    ref.mapping,
+                    ref.observation.kind is ObservationKind.TIMECOURSE,
+                    ref.observation.x,
+                ):
+                    starts[k] = self._start_of_data(plan)
+        rows = [
+            self._select_rows(k, ref, starts[k]) for k, ref in enumerate(references)
+        ]
+        # A noise formula can read different selections in each measured
+        # row. Resolve only the retained placeholders. Explicit noise models
+        # never take part in the pre-dose probes.
+        for k, row in enumerate(rows):
+            noise_selections = _noise_selections(
+                self.models[k], row.noise, self._name(k)
+            )
+            self.noise_selections.append(noise_selections)
+            if noise_selections:
+                kind = self.observation_kinds[k]
+                if kind is not ObservationKind.TIMECOURSE:
+                    raise ValueError(
+                        f"{self._name(k)}: the noise model reads the "
+                        f"selections {list(noise_selections)}, which are "
+                        f"timecourses and have no value at the data of a mapping "
+                        f"of the kind '{kind.value}'."
+                    )
+                self.selections[k] = list(
+                    set(self.selections[k]).union(noise_selections)
+                )
+        self._set_rows(references, rows)
 
         if not self.training_indices:
             raise ValueError(
@@ -2186,13 +1885,396 @@ class OptimizationProblem(ObjectJSONEncoder):
         self._group_derived_changes()
 
         self._apply_integrator_settings(simulator)
-        self._compile_plans()
-        # every evaluation runs in sbmlsim-core, which refuses here what it
-        # does not fit; the document is built once, every problem of the
-        # engine of this initialization is built from it
+        first_plans = self._compile_plans()
+        self._check_times(first_plans)
+        self._core_inputs = CoreInputs.prepare(self)
         self._document = fit_problem(self)
-        self._fit_handles = {}
-        self._core = document_problem(self)
+        probe = document_problem(self)
+        zeros = self._predose_zeros_at_start(probe)
+        if zeros:
+            # Recompute the affected rows from the original observations.
+            # A removed SD can change the fill value of *other* rows, or an
+            # evaluated curve can revert to all its data and measured noise.
+            for k, (name, _, _) in self._predose_candidates.items():
+                if name in zeros:
+                    rows[k] = self._select_rows(
+                        k, references[k], starts[k], zeros[name]
+                    )
+            self._set_parameters(self.model_parameters)
+            self.scales = self.scales[: len(self.parameters)]
+            self._prior = None
+            self._set_rows(references, rows)
+            self._check_times(first_plans)
+            self._document = fit_problem(self)
+            probe = document_problem(self)
+        self._predose_candidates.clear()
+        self._core = probe
+
+    def _set_rows(
+        self, references: list[_Reference], rows: list[_SelectedRows]
+    ) -> None:
+        """Bind measured rows and rebuild noise groups using only those rows."""
+        self.x_references = [r.x for r in rows]
+        self.x_left_out = [r.left_out for r in rows]
+        self._keeps_noise_of_errors = [r.keeps_errors for r in rows]
+        self.y_references = [r.y for r in rows]
+        self.y_errors = [r.errors for r in rows]
+        self.y_errors_type = [r.error_type for r in rows]
+        self.y_errors_log = [r.log_errors for r in rows]
+        self.y_counts = [r.counts for r in rows]
+        self.y_errors_measured = [r.measured for r in rows]
+        self.noise_models = [r.noise for r in rows]
+        self.observable_models = [r.observable for r in rows]
+        self.weights = [r.weight for r in rows]
+        self.weights_points = [r.points for r in rows]
+        self.weights_curves = [r.curve for r in rows]
+        self.weights_counts = [r.count_weights for r in rows]
+        self.counts_differ = [r.counts_differ for r in rows]
+        self._add_error_models(
+            self.settings_initialized,
+            [
+                (ref.mapping.error_model, ref.mapping.error_group, r.rows)
+                for ref, r in zip(references, rows, strict=True)
+            ],
+        )
+        self._store_model_parameters()
+
+    def _select_rows(
+        self,
+        k: int,
+        ref: _Reference,
+        predose_at: tuple[float, float] | None,
+        excluded: np.ndarray | None = None,
+    ) -> _SelectedRows:
+        """Apply one measurement mask before filling errors or calculating weights."""
+        settings = self.settings_initialized
+        mapping, observation, data_ref = ref.mapping, ref.observation, ref.data
+        sid, mapping_id = self.experiment_keys[k], self.mapping_keys[k]
+        mapping_collection = self.mapping_collections[self.collection_indices[k]]
+        x_ref, y_ref = ref.x, ref.y
+        raw_y = data_ref.y.magnitude if data_ref.y is not None else y_ref
+        scalar = observation.kind is ObservationKind.SCALAR
+        obs_xid, obs_y_unit = observation.x, observation.y_unit
+        observable_model = mapping.observable_model
+        weight_curve_user = ref.weight
+        zeros = np.zeros(np.shape(y_ref), dtype=bool)
+        if predose_at is not None and excluded is not None:
+            zeros[excluded] = True
+        nonpositive, keeps_errors = self._left_out_rows(
+            settings,
+            mapping,
+            mapping_collection.kind,
+            x_ref,
+            predose_at,
+            zeros,
+            y_ref,
+            f"{sid}.{mapping_id}",
+        )
+        # the values of the rows which the errors are converted with
+        y_rows = np.array(raw_y, dtype=float)
+        y_rows[nonpositive] = np.nan
+
+        # the errors which the data has, the others are filled for the
+        # weights, see `y_errors_measured`
+        y_measured: np.ndarray | None = None
+        # --- errors on data ---
+        # every error is a standard deviation: an SD is used, else an SE
+        # is converted with the count of its row, `SE * sqrt(count)`;
+        # a geometric SD is the SD of the logarithm, `log(gsd)`, from
+        # which the SD of the point follows, see `_sd_of_log_sd`
+        y_counts = None if data_ref.count is None else np.array(data_ref.count)
+        y_ref_err = None
+        y_ref_err_type: str | None = None
+        y_ref_log_err: np.ndarray | None = None
+        if data_ref.y_gsd is not None:
+            y_ref_log_err = _log_sd_of_gsd(
+                np.array(data_ref.y_gsd.to("dimensionless").magnitude),
+                y_rows,
+                f"{sid}.{mapping_id}",
+            )
+            y_ref_err = np.array(y_ref_log_err)
+            y_ref_err_type = GSD_ERROR
+        elif data_ref.y_sd is not None:
+            y_ref_err = np.array(data_ref.y_sd.to(obs_y_unit).magnitude)
+            y_ref_err_type = "SD"
+        elif data_ref.y_se is not None:
+            y_ref_err = _sd_of_se(
+                np.array(data_ref.y_se.to(obs_y_unit).magnitude),
+                y_counts,
+                np.where(np.isnan(y_rows), np.nan, y_ref),
+                f"{sid}.{mapping_id}",
+            )
+            y_ref_err_type = "SD"
+        if y_ref_err is not None and nonpositive.size:
+            # the error of a left out row neither fills the missing
+            # errors nor makes the mapping one with errors
+            y_ref_err = np.array(y_ref_err, dtype=float)
+            y_ref_err[nonpositive] = np.nan
+
+        # handle special case of all NaN
+        if y_ref_err is not None and np.all(np.isnan(y_ref_err)):
+            y_ref_err = None
+            y_ref_err_type = None
+
+        # handle missing data (0.0 and NaN)
+        if y_ref_err is not None:
+            # remove 0.0 from y-error
+            y_ref_err[(y_ref_err == 0.0)] = np.nan
+            if np.all(np.isnan(y_ref_err)):
+                # handle special case of all NaN errors
+                logger.warning(
+                    "Errors are all NaN '%s.%s' y data: '%s'",
+                    sid,
+                    mapping_id,
+                    y_ref_err,
+                )
+                y_ref_err = None
+                y_ref_err_type = None
+            else:
+                # FIXME: this must be based on coefficient of variation
+                # some NaNs could exist (err is maximal error of all points)
+                y_measured = ~np.isnan(y_ref_err)
+                y_ref_err[np.isnan(y_ref_err)] = np.nanmax(y_ref_err)
+        if y_ref_err_type == GSD_ERROR:
+            # the errors are the SD of the logarithm, a missing one is
+            # the largest relative error of the mapping
+            y_ref_log_err = y_ref_err
+            if y_ref_log_err is not None:
+                y_ref_err = _sd_of_log_sd(y_ref_log_err, np.array(raw_y))
+            else:
+                y_ref_err_type = None
+
+        if (
+            observable_model is not None
+            and observable_model.placeholders
+            and len(observable_model.placeholder_values) != len(y_ref)
+        ):
+            raise ValueError(
+                f"{sid}.{mapping_id}: the observable model has the "
+                f"placeholder values of "
+                f"'{len(observable_model.placeholder_values)}' "
+                f"measurements, but the reference data has "
+                f"'{len(y_ref)}' values."
+            )
+
+        # remove NaN from y-data
+        nonnan_mask = ~np.isnan(y_ref)
+        if not np.all(nonnan_mask):
+            logger.debug(
+                "Removing NaN values in '%s.%s' y data: '%s'",
+                sid,
+                mapping_id,
+                y_ref,
+            )
+        nonnan_mask[nonpositive] = False
+        x_left_out = x_ref[nonpositive]
+        x_rows_all, y_rows_all = x_ref, y_ref
+        x_ref = x_ref[nonnan_mask]
+        y_ref = y_ref[nonnan_mask]
+        # only the training data enters the cost, the normalized
+        # residuals of other data with a zero mean are not finite
+        if (
+            mapping_collection.kind is MappingKind.TRAINING
+            and self.residual
+            in {ResidualType.NORMALIZED, ResidualType.NORMALIZED_TO_BASELINE}
+            and (y_ref.size == 0 or np.mean(y_ref) == 0.0)
+        ):
+            raise ValueError(
+                f"{sid}.{mapping_id}: normalized residuals require "
+                "training data with a nonzero mean."
+            )
+        if observable_model is not None:
+            observable_model = observable_model.select(nonnan_mask)
+        noise = mapping.noise
+        if noise is not None and (
+            not noise.placeholders or len(noise.placeholder_values) == nonnan_mask.size
+        ):
+            # a noise model of other measurements is reported by the
+            # log-likelihood
+            noise = noise.select(nonnan_mask)
+        if y_ref_log_err is not None:
+            y_ref_log_err = y_ref_log_err[nonnan_mask]
+        if y_ref_err is not None:
+            y_ref_err = y_ref_err[nonnan_mask]
+            y_measured = (
+                np.ones(y_ref_err.shape, dtype=bool)
+                if y_measured is None
+                else y_measured[nonnan_mask]
+            )
+        if y_counts is not None:
+            y_counts = y_counts[nonnan_mask]
+
+        # at this point all x_ref, y_ref and y_ref_err must be finite,
+        # but for a time `inf`, which is the steady state
+        for data_key, data in [
+            ("x_ref", x_ref),
+            ("y_ref", y_ref),
+            ("y_ref_err", y_ref_err),
+        ]:
+            if data is None:
+                # no error data on the mapping
+                continue
+            if data_key == "x_ref" and scalar:
+                # a value per simulation has no x
+                continue
+            if data_key == "x_ref" and obs_xid == "time":
+                data = data[~np.isposinf(data)]
+            if np.any(~np.isfinite(data)):
+                raise ValueError(
+                    f"{mapping_collection}.{mapping_id}: NaN or INF in "
+                    f"'{data_key}': '{data}'"
+                )
+
+        if observation.dim_values is not None:
+            # the values of the dimension are matched to the x of the
+            # reference, which they must cover like the time does; an
+            # end value is matched within the rounding of a unit
+            # conversion, e.g. 1.001 g are 1000.9999999999999 mg
+            values = observation.dim_values
+            low, high = float(values.min()), float(values.max())
+            at_end = np.isclose(x_ref, low, rtol=END_RTOL, atol=0.0) | (
+                np.isclose(x_ref, high, rtol=END_RTOL, atol=0.0)
+            )
+            outside = x_ref[((x_ref < low) | (x_ref > high)) & ~at_end]
+            if outside.size:
+                raise ValueError(
+                    f"{sid}.{mapping_id}: the data has the x values "
+                    f"{outside.tolist()}, which are outside of the values "
+                    f"{values.tolist()} of '{obs_xid}' along the dimension "
+                    f"'{observation.dim}' of the scan of its task."
+                )
+            x_ref = np.clip(x_ref, low, high)
+
+        # --- WEIGHTS ---
+
+        # weight points (default to 1.0)
+        weight_points: np.ndarray
+        if self.weighting_points == WeightingPointsType.NO_WEIGHTING:
+            # local weights are by default 1.0
+            weight_points = np.ones_like(y_ref)
+
+        elif self.weighting_points == WeightingPointsType.ERROR_WEIGHTING:
+            # Challenging to combine datasets with errors and without
+            # due to the weighting based on the error
+
+            if y_ref_err is not None:
+                # Scale with coefficient of variation (1/CV)
+                # the larger the error, the smaller the weight
+                # weight_points = 1.0 / y_ref_err
+                # CV = SD/mean; scaling with 1/CV (CV=1 -> w=1; CV=0.1 -> w=10);
+                # The weighting must be normalized to the curve!, i.e. be a
+                # unitless quantity approximately the same for the different
+                # datasets.
+                weight_points = np.abs(y_ref / y_ref_err)
+                # weight_points = 1.0 / y_ref_err  # scale with error;
+            else:
+                # Weights must be comparable to datasets with data (1/CV)
+                # Assuming an error with CV of 0.5 -> w=2, the mappings
+                # without errors are in the report of the problem
+                weight_points = 2 * np.ones_like(y_ref)
+
+        else:
+            raise ValueError(
+                f"Unsupported WeightingPointsType: '{self.weighting_points}'"
+            )
+
+        # curve weight
+        weight_curve: float = 1.0
+        # the count of every row as its weight, see `weights_counts`
+        weight_counts: np.ndarray | None = None
+        count_differs = False
+        if WeightingCurvesType.MAPPING in self.weighting_curves:
+            if weight_curve_user is None:
+                raise ValueError(f"{sid}.{mapping_id}: weight of mapping is required.")
+            # the weight of a mapping without one is its count, which
+            # may differ per row; only the weighted least squares reads
+            # the weights, a likelihood or a posterior is the one of
+            # sbmlsim 0.59
+            reads_count = (
+                self.objective is ObjectiveType.LEAST_SQUARES
+                and mapping_collection.use_mapping_weights
+                and mapping.count_differs
+            )
+            if reads_count and (
+                self.settings_initialized.count_weighting is CountWeightingType.ROW
+            ):
+                # the counts of the points with a value, after the
+                # filter: counts which differ only in rows without a
+                # value are the count of the curve, as a count of
+                # every row is
+                fitted = (
+                    np.unique(np.asarray(y_counts, dtype=float))
+                    if y_counts is not None
+                    else np.empty(0)
+                )
+                if len(fitted) == 1 and np.isfinite(fitted[0]) and fitted[0] > 0:
+                    weight_curve = weight_curve * float(fitted[0])
+                else:
+                    count_differs = True
+                    weight_counts = _row_count_weights(
+                        y_counts, f"{sid}.{mapping_id}", mapping
+                    )
+            else:
+                weight_curve = weight_curve * weight_curve_user
+                if reads_count:
+                    count_differs = True
+                    logger.warning(
+                        "%s: %s",
+                        f"{sid}.{mapping_id}",
+                        mapping.count_weight_warning(),
+                    )
+        if WeightingCurvesType.POINTS in self.weighting_curves:
+            weight_curve = weight_curve / len(y_ref)
+        # if WeightingCurvesType.MEAN in self.weighting_curves:
+        #     weight_curve = weight_curve_user / np.mean(y_ref)
+
+        # total weight (apply local weighting & user defined weighting)
+        # w{k} * w{k,i}, times the count of every row for a mapping
+        # weighted by them
+        weight = weight_curve * weight_points
+        if weight_counts is not None:
+            weight = weight * weight_counts
+        if np.any(weight < 0):
+            raise ValueError("Negative weights encountered.")
+
+        if predose_at is not None and excluded is None:
+            # the rows before the first dose of a value > 0 are kept,
+            # the model at the start decides (`_predose_zeros_at_start`)
+            rows = ~np.isnan(y_rows_all) & (y_rows_all > 0.0)
+            rows &= _at_start(x_rows_all, predose_at)
+            rows &= nonnan_mask
+            if rows.any():
+                self._predose_candidates[k] = (
+                    f"{sid}.{mapping_id}",
+                    np.flatnonzero(rows),
+                    np.flatnonzero(rows[nonnan_mask]),
+                )
+        logger.debug(
+            "%s.%s: weight_curve=%s, weight_points=%s",
+            sid,
+            mapping_id,
+            weight_curve,
+            weight_points,
+        )
+        return _SelectedRows(
+            x=x_ref,
+            y=y_ref,
+            left_out=np.asarray(x_left_out, dtype=float),
+            keeps_errors=keeps_errors,
+            rows=np.flatnonzero(nonnan_mask),
+            errors=y_ref_err,
+            error_type=y_ref_err_type,
+            log_errors=y_ref_log_err,
+            counts=y_counts,
+            measured=y_measured,
+            noise=noise,
+            observable=observable_model,
+            weight=weight,
+            points=weight_points,
+            curve=weight_curve,
+            count_weights=weight_counts,
+            counts_differ=count_differs,
+        )
 
     def _simulator(self, settings: FitSettings) -> Simulator:
         """Get the simulator of the experiments of the problem.
@@ -2730,7 +2812,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             dim_values=dim_values,
         )
 
-    def _compile_plans(self) -> None:
+    def _compile_plans(self) -> list[Plan]:
         """Compile the simulation of every group into a plan, and its parameters.
 
         The plan of a group is the plan of its simulation, which the PEtab
@@ -2740,32 +2822,48 @@ class OptimizationProblem(ObjectJSONEncoder):
         values of the parameters into the units of their targets, which the
         document carries.
 
-        A data point at the time of a change after the start is compared with
-        the state before the change, except the first point of a curve
-        (`FitSettings.data_at_change`, `_first_after`), which
-        `times_before_changes` reports.
-
-        Raises:
-            ValueError: if a time of the data of a timecourse is outside of
-                its simulation.
+        Returns:
+            The first point plan of each group for checking change times.
         """
+        first_plans = []
         mapping = self.parameter_mapping_initialized
-        self.plans = []
         self._group_targets = []
         factors: dict[tuple[str, str], float] = {}
         external = {k for k, p in enumerate(self.parameters) if p.is_external}
-        self._before_change = [None] * len(self.mapping_keys)
-        before = self.settings_initialized.data_at_change is DataAtChangeType.BEFORE
         for k_group, group in enumerate(self.mapping_groups):
             k0 = group[0]
             model: SBMLModel = self.models[k0]
-            plan = simulation_plan(model, self.simulations[k0], model_changes=False)
             scan = self.scans[k0]
+            targets: list[tuple[str, int, float]] = []
+            for target, index in mapping.indices_for(k_group).items():
+                if index in external:
+                    continue
+                self._warn_dimension_target(k_group, scan, target, index)
+                # the unit of the parameter with the unit ids of the model
+                # resolved; one conversion per pair of units, not per group
+                punit = mapping.parameter_units[index]
+                key = (str(punit), str(model.uinfo.get(target)))
+                if key not in factors:
+                    factors[key] = self._unit_factor(index, model, punit)
+                targets.append((target, index, factors[key]))
+            self._group_targets.append(targets)
+
+            plan = self.plans[k_group]
             positions = self._positions[k0]
             # the plan of the first point, whose changes a timecourse has
             first = plan
             if scan is not None and positions is not None:
                 first = scan_point_plans(scan, model, plan, positions[:1])[0]
+            first_plans.append(first)
+        return first_plans
+
+    def _check_times(self, first_plans: list[Plan]) -> None:
+        """Check the selected rows against the unchanged plans and locate jumps."""
+        self._before_change = [None] * len(self.mapping_keys)
+        before = self.settings_initialized.data_at_change is DataAtChangeType.BEFORE
+        for group, plan, first in zip(
+            self.mapping_groups, self.plans, first_plans, strict=True
+        ):
             for k in group:
                 if (
                     self.observation_kinds[k] is not ObservationKind.TIMECOURSE
@@ -2800,23 +2898,8 @@ class OptimizationProblem(ObjectJSONEncoder):
                     at_change = first.at_change(times - plan.time_shift)
                     self._before_change[k] = self._first_after(k, plan, at_change)
                     self._warn_start_at_jump(k, first, at_change)
-            self.plans.append(plan)
 
-            targets: list[tuple[str, int, float]] = []
-            for target, index in mapping.indices_for(k_group).items():
-                if index in external:
-                    continue
-                self._warn_dimension_target(k_group, scan, target, index)
-                # the unit of the parameter with the unit ids of the model
-                # resolved; one conversion per pair of units, not per group
-                punit = mapping.parameter_units[index]
-                key = (str(punit), str(model.uinfo.get(target)))
-                if key not in factors:
-                    factors[key] = self._unit_factor(index, model, punit)
-                targets.append((target, index, factors[key]))
-            self._group_targets.append(targets)
-
-    def _predose_zeros_at_start(self) -> dict[str, np.ndarray]:
+    def _predose_zeros_at_start(self, probe: Any) -> dict[str, np.ndarray]:
         """Get the rows before the first dose where the model is 0 at the start.
 
         A row before the first dose (`_start_of_data`) of a value > 0 is left
@@ -2851,7 +2934,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         for point in points:
             try:
                 evaluated = core_call(
-                    self.opid, lambda point=point: self.core.evaluate(point), self.core
+                    self.opid, lambda point=point: probe.evaluate(point), probe
                 )
             except (RuntimeError, ValueError) as err:
                 logger.warning(
@@ -2898,7 +2981,8 @@ class OptimizationProblem(ObjectJSONEncoder):
             or xid != TIME
         )
 
-    def _start_of_data(self, model: SBMLModel, simulation: Any) -> tuple[float, float]:
+    @staticmethod
+    def _start_of_data(plan: Plan) -> tuple[float, float]:
         """Get the start of a simulation in the time of the data, and its tolerance.
 
         The rows at the start of the simulation of a timecourse are before its
@@ -2910,20 +2994,13 @@ class OptimizationProblem(ObjectJSONEncoder):
         dose at the time 0 of the data is no predose row. A row is at the
         start within the resolution of the time of the simulation
         (`time_tolerance`); a row before the start is outside of the
-        simulation, which `_compile_plans` refuses. Cached by simulation.
+        simulation, which `_compile_plans` refuses.
 
         Returns:
             The start in the time of the data and the tolerance of a time at
             it, in the time unit of the model.
         """
-        key = (id(model), id(simulation))
-        if key not in self._data_starts:
-            plan = simulation_plan(model, simulation, model_changes=False)
-            self._data_starts[key] = (
-                plan.start + plan.time_shift,
-                time_tolerance(plan.start, plan.end),
-            )
-        return self._data_starts[key]
+        return plan.start + plan.time_shift, time_tolerance(plan.start, plan.end)
 
     @staticmethod
     def _left_out_rows(
@@ -3842,11 +3919,10 @@ class OptimizationProblem(ObjectJSONEncoder):
         from sbmlsim.fit import core_problem
 
         n = core_problem.threads() if threads is None else max(1, int(threads))
-        document = self._fit_document()
         key = (n, tuple(p.start_value for p in self.parameters))
         handle = self._fit_handles.get(key)
         if handle is None:
-            handle = core_problem.build(self, document, n_threads=n)
+            handle = core_problem.build(self, self._fit_document(), n_threads=n)
             # the problem of the last fit is kept, so a problem whose start
             # values change between its fits holds one and no more
             self._fit_handles = {key: handle}
