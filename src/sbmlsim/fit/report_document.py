@@ -60,7 +60,9 @@ __all__ = ["FIGURES", "fit_document", "results_section"]
 
 #: the figures of the results, in their order; a figure is shown if its file
 #: exists, the figure of all profiles a figure per page, see
-#: `FitReport.profile_figures`
+#: `FitReport.profile_figures`; the figure of the marginals of the samples of
+#: the posterior is not among them, its pages follow the table of the samples
+#: in `results:sampling`, see `FitReport.marginal_figures`
 FIGURES: tuple[str, ...] = (
     "traces",
     "waterfall",
@@ -172,7 +174,8 @@ def results_section(
     Returns:
         The section of the results with the sub-sections `results:parameters`,
         `results:posterior` (with a posterior), `results:sampling` (with
-        samples of the posterior), `results:data`,
+        samples of the posterior, the table and the pages of the figure of
+        their marginals whose files exist), `results:data`,
         `results:metrics`, `results:figures` (if a figure exists) and
         `results:provenance`, whose items read "not recorded" for a result
         without a provenance.
@@ -183,7 +186,7 @@ def results_section(
     if report.posterior is not None:
         blocks.append(_posterior(report, fit_id))
     if report.sample is not None:
-        blocks.append(_sampling(report, fit_id))
+        blocks.append(_sampling(report, plots_dir, fit_id))
     blocks.extend(
         [
             _data(report, best, fit_id),
@@ -477,8 +480,13 @@ def _posterior(report: FitReport, fit_id: str) -> Section:
     return _section("Posterior", "results:posterior", blocks)
 
 
-def _sampling(report: FitReport, fit_id: str) -> Section:
-    """Write the table of the samples of the posterior of the parameters."""
+def _sampling(report: FitReport, plots_dir: Path, fit_id: str) -> Section:
+    """Write the table and the marginals of the samples of the posterior.
+
+    The figure of the marginals is a figure per page after the table, see
+    `FitReport.marginal_figures`, the hint how to read it below its first
+    page; a page is shown if its file is in the folder of the plots.
+    """
     sample = report.sample
     assert sample is not None
     lower, median, upper = sample.quantiles([0.025, 0.5, 0.975])
@@ -530,6 +538,11 @@ def _sampling(report: FitReport, fit_id: str) -> Section:
                 + "."
             )
         )
+    blocks.extend(
+        _pages(
+            report, plots_dir, fit_id, "posterior_samples", report.marginal_figures()
+        )
+    )
     return _section("Posterior samples", "results:sampling", blocks)
 
 
@@ -620,6 +633,50 @@ def _metrics(report: FitReport, best: ParameterSet, fit_id: str) -> Section:
     return _section("Goodness of fit", "results:metrics", [table])
 
 
+def _pages(
+    report: FitReport,
+    plots_dir: Path,
+    fit_id: str,
+    key: str,
+    pages: Sequence[tuple[str, str]],
+) -> list[Figure]:
+    """Write the pages of a figure of the fit whose files exist.
+
+    Args:
+        report: the report of the fit.
+        plots_dir: the folder of the plots of the report.
+        fit_id: the id of the fit, which the captions and the labels name.
+        key: the figure, the key of its caption and of its hint, which is
+            below its first page.
+        pages: the name of every page, its file without the suffix, and its
+            caption without a full stop.
+
+    Returns:
+        A figure per page whose file is in the folder.
+    """
+    figures: list[Figure] = []
+    for page, (name, text) in enumerate(pages, start=1):
+        path = f"{name}.{report.image_format}"
+        if not (Path(plots_dir) / path).exists():
+            continue
+        caption: list[Inline] = [Text(f"{text}, fit {fit_id}.")]
+        if key == "goodness_of_fit":
+            statement = report.twofold_statement()
+            if statement:
+                caption.append(Text(f" {statement}."))
+        hint = report.PLOT_HINTS.get(key, "") if page == 1 else ""
+        if hint:
+            caption.extend([Text(" "), *_markup(hint)])
+        figures.append(
+            Figure(
+                path=f"plots/{path}",
+                caption=tuple(caption),
+                label=_label(f"fig:{name}:{fit_id}"),
+            )
+        )
+    return figures
+
+
 def _figures(report: FitReport, plots_dir: Path, fit_id: str) -> Section | None:
     """Write the figures of the fit whose files exist, `None` if none exists.
 
@@ -633,25 +690,7 @@ def _figures(report: FitReport, plots_dir: Path, fit_id: str) -> Section | None:
             if key == "profiles"
             else [(key, report.PLOT_CAPTIONS[key])]
         )
-        for page, (name, text) in enumerate(pages, start=1):
-            path = f"{name}.{report.image_format}"
-            if not (Path(plots_dir) / path).exists():
-                continue
-            caption: list[Inline] = [Text(f"{text}, fit {fit_id}.")]
-            if key == "goodness_of_fit":
-                statement = report.twofold_statement()
-                if statement:
-                    caption.append(Text(f" {statement}."))
-            hint = report.PLOT_HINTS.get(key, "") if page == 1 else ""
-            if hint:
-                caption.extend([Text(" "), *_markup(hint)])
-            blocks.append(
-                Figure(
-                    path=f"plots/{path}",
-                    caption=tuple(caption),
-                    label=_label(f"fig:{name}:{fit_id}"),
-                )
-            )
+        blocks.extend(_pages(report, plots_dir, fit_id, key, pages))
     if not blocks:
         return None
     return _section("Figures", "results:figures", blocks)

@@ -2417,7 +2417,8 @@ class FitReport:
                 label="fitted value",
             )
         if path is not None:
-            self._save_chart(chart, path)
+            # a page of the marginals is a figure of the report document
+            self._save_chart(chart, path, document=True)
         return chart
 
     def _priors_context(self) -> dict[str, Any] | None:
@@ -2660,7 +2661,8 @@ class FitReport:
 
         Every figure is a chart of the renderer of sbmlsim-core, saved as its
         image and its spec, see `sbmlsim.report.figures.save_figure`. The
-        figures of the report document (`FIGURES`) are saved as PNG as well
+        figures of the report document (`FIGURES` and the pages of the marginals
+        of the samples of the posterior) are saved as PNG as well
         if the format of the report is another one, since LaTeX includes PNG
         and no SVG.
 
@@ -2704,14 +2706,21 @@ class FitReport:
                 png_dpi=self._png_dpi,
             )
 
-    def _save_chart(self, chart: Chart, path: Path) -> None:
+    def _save_chart(self, chart: Chart, path: Path, document: bool = False) -> None:
         """Save a figure as its image and its spec, see `save_figure`.
 
-        A figure of the report document (`FIGURES`) in another format than
+        A figure of the report document (`FIGURES`, and a page of the
+        marginals of the samples of the posterior) in another format than
         PNG is saved as PNG next to it as well, which LaTeX includes; a
         figure of the format PNG is saved at the resolution of the report.
+
+        Args:
+            chart: the figure.
+            path: the file of its image.
+            document: whether the figure is one of the report document which
+                is not in `FIGURES`.
         """
-        png = path.stem in FIGURES or path.suffix.lower() == ".png"
+        png = document or path.stem in FIGURES or path.suffix.lower() == ".png"
         save_figure(chart, path, png_dpi=self._png_dpi if png else None)
 
     @staticmethod
