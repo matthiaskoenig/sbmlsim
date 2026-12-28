@@ -859,13 +859,13 @@ wheels = [
 
 [[package]]
 name = "sbmlsim-core"
-version = "0.108.2"
+version = "0.110.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/89/07786865ee4c362cb9c635c7b6b512f7b8c95ad27e05f81ad1b741db77ac/sbmlsim_core-0.108.2-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:bcb2d158c47fc37a28b32ab51ed67ce850036b1e52373d229f36a7cdd152bd2c", size = 22680952, upload-time = "2026-12-28T00:40:24.83Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/ca/2dcdcdf698d5c431ee9397318d4cb41948fbb2bac6cdff747c1f749ce34e/sbmlsim_core-0.110.0-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:c220e6937a6b770314da79fff95bce25d087cf6fa814567a4c48670d44f01bb1", size = 23115047, upload-time = "2026-12-28T11:30:55.986Z" },
 ]
 
 [[package]]
