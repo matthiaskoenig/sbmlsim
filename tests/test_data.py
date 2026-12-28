@@ -926,3 +926,21 @@ def test_a_column_of_one_unit_leaves_the_frame_as_it_is() -> None:
     assert dset.uinfo["value"] == "mg"
     assert dset["value"].tolist() == pytest.approx([1.0, 2.0])
     assert dset["value_unit"].tolist() == ["mg", "mg"]
+
+
+def test_multi_unit_groups_keep_their_rows_and_uncertainty() -> None:
+    """The packed buffers can have nonconsecutive rows and duplicate index labels."""
+    source = pd.DataFrame(
+        {
+            "mean": [1.0, 2000.0, 0.003, None, 4.0, 5000.0],
+            "sd": [0.1, 200.0, 0.0003, 0.0007, 0.4, 500.0],
+            "unit": ["mg", "ug", "g", "g", "mg", "ug"],
+        },
+        index=[1, 4, 4, 5, 6, 9],
+    )
+    data = DataSet.from_df(source)
+    assert data.index.equals(source.index)
+    assert data["mean"].dropna().tolist() == pytest.approx([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert data["mean_sd"].tolist() == pytest.approx([0.1, 0.2, 0.3, 0.7, 0.4, 0.5])
+    assert data["mean_unit"].tolist() == ["mg"] * 6
+    assert source["unit"].tolist() == ["mg", "ug", "g", "g", "mg", "ug"]

@@ -3,7 +3,7 @@ name = "biosimulators-sbmlsim"
 version = "0.0.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "sbmlsim>=0.89.0",
+    "sbmlsim>=0.90.0",
     "biosimulators-utils[sbml,logging]==0.2.3",
     # The adapter supplies the resource lookup removed in setuptools 82.
     "setuptools>=84.1.0",
