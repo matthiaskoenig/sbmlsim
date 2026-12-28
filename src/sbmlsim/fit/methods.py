@@ -1954,9 +1954,10 @@ SAMPLERS: Mapping[str, tuple[str, tuple[str, ...]]] = {
         ("Vousden2016",),
     ),
     "nuts": (
-        "the No-U-Turn sampler, Hamiltonian Monte Carlo on the gradient of the "
-        "log density from the forward sensitivities of the model",
-        ("Hoffman2014",),
+        "the No-U-Turn sampler with multinomial sampling of its trajectories, "
+        "Hamiltonian Monte Carlo on the gradient of the log density from the "
+        "forward sensitivities of the model",
+        ("Hoffman2014", "Betancourt2017"),
     ),
 }
 

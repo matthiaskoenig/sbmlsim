@@ -28,12 +28,13 @@ The samplers (`method`):
 - `parallel_tempering` and `adaptive_parallel_tempering`: chains at
   temperatures which swap (Vousden et al. 2016), for a posterior of several
   modes; only the chain of the temperature 1 samples the posterior;
-- `nuts`: the No-U-Turn sampler (Hoffman & Gelman 2014) of nuts-rs on the
-  gradient of the forward sensitivities of the engine, which follows a
+- `nuts`: the No-U-Turn sampler (Hoffman & Gelman 2014) of sbmlsim-core on
+  the gradient of the forward sensitivities of the engine, which follows a
   posterior of many or correlated parameters where a random walk does not, at
   the price of the sensitivities of every point. It needs a problem whose
-  curves have sensitivities, and its chains are the same for a seed on one
-  machine only, where the other samplers give the same chains everywhere.
+  curves have sensitivities. A batch of it is the next step of every chain,
+  so its chains are simulated next to each other on the threads of the
+  engine.
 
 The chains are diagnosed by sbmlsim-core: the burn-in of the Geweke test, the
 effective sample size from the integrated autocorrelation time and the

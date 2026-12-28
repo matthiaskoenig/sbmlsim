@@ -331,7 +331,7 @@ uq = sample.uncertainty_model()  # the marginals and their correlation
 res = propagate(model, simulations, uq, observables, outputs=["pk.auc"], n=512)
 ```
 
-The No-U-Turn sampler has three caveats. It needs a problem whose curves have forward sensitivities and is refused otherwise, as `require_sensitivities` of the Fisher information is. It evaluates one point at a time, a gradient each, so it does not use the threads the batches of the other samplers run on. And its chains are the same for a seed on one machine only, where the other samplers give the same chains on every platform and for every number of threads.
+The No-U-Turn sampler needs a problem whose curves have forward sensitivities and is refused otherwise, as `require_sensitivities` of the Fisher information is. A step of it is one gradient per chain, the chains simulated next to each other on the threads of the engine, so more chains (`nuts={"chains": 8}`) cost little more time on a machine with the cores for them. Its block `nuts` has `chains` (4), `tune` (500, the iterations of the adaptation of the step size and the mass matrix before the samples), `max_depth` (8), `target_accept` (0.8) and `mass_matrix` (`diagonal`, or `dense` for strongly correlated parameters). `sample.nuts` reports the `divergences` of every chain, the samples whose trajectory left the posterior: more than a few say the sampler does not follow it there, raise `target_accept`. As the other samplers it gives the same chains for a seed on every number of threads.
 
 The kinds `fit` and `fisher` of the run layer sample with the field `sample` into `posterior_sample.json`, see [Analyses](run.md); the record of an adopted fit keeps the file (`AdoptedRecord.sample`), next to the Laplace posterior, which stays the source of the correlation of the draws of the fitted parameters. The report of a fit with samples (`FitReport(sample=...)`, which reads `posterior_sample.json` from the records of the fit) has the section **Posterior samples** with the settings and the diagnostics of the sampling, the credible intervals, the marginal of every parameter as a histogram and the correlation, writes `posterior_sample.json` and `posterior_sample.tsv`, and its methods describe the sampler. A fit can have the approximation, the samples, both or neither.
 
@@ -423,6 +423,7 @@ The experiments of a project run over the draws of the fitted parameters with `P
 - Haario H, Saksman E, Tamminen J (2001). An adaptive Metropolis algorithm. Bernoulli 7:223-242.
 - Vousden WD, Farr WM, Mandel I (2016). Dynamic temperature selection for parallel tempering in Markov chain Monte Carlo simulations. Mon Not R Astron Soc 455:1919-1937.
 - Hoffman MD, Gelman A (2014). The No-U-Turn sampler: adaptively setting path lengths in Hamiltonian Monte Carlo. J Mach Learn Res 15:1593-1623.
+- Betancourt M (2017). A conceptual introduction to Hamiltonian Monte Carlo. arXiv:1701.02434.
 - Vehtari A, Gelman A, Simpson D, Carpenter B, Bürkner PC (2021). Rank-normalization, folding, and localization: an improved R-hat for assessing convergence of MCMC. Bayesian Anal 16:667-718.
 - Tierney L, Kadane JB (1986). Accurate approximations for posterior moments and marginal densities. J Am Stat Assoc 81:82-86.
 - Tarantola A (2005). Inverse Problem Theory and Methods for Model Parameter Estimation. SIAM.
