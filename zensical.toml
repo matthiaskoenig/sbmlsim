@@ -159,6 +159,7 @@ nav = [
       { "fisher" = "api/fit.fisher.md" },
       { "priors" = "api/fit.priors.md" },
       { "posterior" = "api/fit.posterior.md" },
+      { "sampling" = "api/fit.sampling.md" },
       { "variability" = "api/fit.variability.md" },
       { "identifiability" = "api/fit.identifiability.md" },
       { "helpers" = "api/fit.helpers.md" },

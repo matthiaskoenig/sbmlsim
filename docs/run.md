@@ -83,7 +83,7 @@ The first form runs an analysis whole (its command is `run`, which may be left o
 | `simulate` | the simulation experiments of the project with their report | whole | |
 | `fit` | the repeats of the optimization of a fit problem | blocks of repeats | |
 | `identifiability` | the profile likelihoods of the parameters of a fit | one per parameter | `fit` |
-| `fisher` | the Fisher information of a fit, with `posterior` the Laplace approximation of its posterior | whole | `fit` |
+| `fisher` | the Fisher information of a fit, with `posterior` the Laplace approximation of its posterior and with `sample` its samples by Markov chain Monte Carlo | whole | `fit` |
 | `report` | the report of a fit, with its profiles and Fisher information when the input has them | whole | `fit` |
 | `petab` | the training and the validation problem of a fit problem as PEtab v2, at the best parameters of a fit if one is given, with a README each | whole | `fit` |
 | `adopt` | the adoption of a finished fit: its record and the adopted fits of the project with it | whole | `fit` |
@@ -129,6 +129,7 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
 | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian of that Fisher information must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
+| `sample` | none | [sample the posterior](uncertainty.md#sampling-the-posterior) by Markov chain Monte Carlo from the best run, `<opid>/posterior_sample.json`, which the report of the fit shows and its adopted record keeps: the `method` (`ensemble` by default, `adaptive_metropolis`, `parallel_tempering`, `adaptive_parallel_tempering` or `nuts`), the `samples` of every chain (1000), the `seed`, `max_seconds`, `starts` (the chains start at the best `starts` runs of the fit, 1) and `options`, the blocks of the settings of the sampler (`ensemble`, `proposal`, `tempering`, `nuts`, `zscore`). The plan gives a sampling without a seed the seed of the fit, so a resume samples the same chains, and a resumed run keeps the samples which exist |
 | `report` | `false`, with `adopt` `true` | write the report of the fit into `<opid>`, with the title of the project and the fixed adopted fits |
 | `mapping_figures` | `true` | draw the figure of every fit mapping in the report |
 | `adopt` | `false` | adopt the fit, which needs `identifiability`: its record into `fits/<opid>` and `adopted.json`, the adopted fits of the project with this fit for its subset |
@@ -163,6 +164,7 @@ The settings are the ones of the [profile likelihood](identifiability.md#profile
 | `fisher` | `step` | of `fisher_information` | the relative step of the central differences of sbmlsim-core; a given step takes the differences and not the forward sensitivities |
 | `fisher` | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none |
 | `fisher` | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) from the Fisher information as well, `posterior.json` |
+| `fisher` | `sample` | none | [sample the posterior](uncertainty.md#sampling-the-posterior) by Markov chain Monte Carlo from the parameter set of the fit as well, `posterior_sample.json`, with the fields of `sample` of the kind `fit`; the plan draws its seed given none |
 | `report` | `mapping_figures` | `true` | draw the figure of every fit mapping |
 | `report` | `group_by` | the groupings of the problem | the groupings of the report, the columns of one grouping per list |
 | `report` | `adopted` | `false` | report the adopted fit of the subset from its record in the project, of every adopted fit for the subset `all` (no fit subset of a project may be named `all`), into `<fit id>/`, without the input `fit` |
@@ -226,7 +228,7 @@ Every run writes the same files describing it into its output, besides its resul
 | --- | --- |
 | `run.json` | the record of the run: the kind, the hash of the spec, the versions of the packages and of the project, python, the host, the provenance of the sources or else the git revision of the project, the variables of the task which simrun sets in a pod (`SIMRUN_TASK_DIR`, `SIMRUN_TASK_TYPE`, `SIMRUN_INPUTS`, `SIMRUN_ATTEMPT`, `SIMRUN_ROLE`, `SIMRUN_WORKER`, `SIMRUN_NODE`, `SIMRUN_PROVENANCE`, `SIMRUN_MEMORY_*`, ...; never a credential such as `SIMRUN_TOKEN`), the workers, the times and the status (`running`, `done`, or `failed` with its error) |
 | `spec.json` | the planned spec, which a resume runs as it is |
-| `summary.json` | the summary of the run, e.g. the best cost of a fit or the failed points of a scan; a fit also says where its optimizer ran (`optimizer_of`), an analysis where its profiles were walked (`profiles_of`) and a Fisher information where its jacobian comes from (`jacobian_of`) |
+| `summary.json` | the summary of the run, e.g. the best cost of a fit or the failed points of a scan; a fit also says where its optimizer ran (`optimizer_of`), an analysis where its profiles were walked (`profiles_of`) a Fisher information where its jacobian comes from (`jacobian_of`) and a sampling of the posterior its problems, its largest R-hat and its smallest effective sample size (`sample_problems`, `sample_rhat`, `sample_ess`) |
 | `progress.jsonl` | the events of the run, see [Progress](#progress-and-provenance); the events of a unit go to `progress/unit-<index>.jsonl` |
 
 The results of the kinds:
@@ -234,9 +236,9 @@ The results of the kinds:
 | kind | results |
 | --- | --- |
 | `simulate` | `index.html` and a directory per experiment |
-| `fit` | `<opid>/runs/<opid>_run_<k>.json` (the repeats), `<opid>/optimization_result.json`, `<opid>/parameters.json` (the best run), `<opid>/fits.tsv`, with `identifiability` also `<opid>/identifiability.json` and `<opid>/fisher.json`, with `posterior` also `<opid>/posterior.json`, with `report` the report in `<opid>`, with `adopt` also `fits/<opid>` (the record of the adopted fit) and `adopted.json` |
+| `fit` | `<opid>/runs/<opid>_run_<k>.json` (the repeats), `<opid>/optimization_result.json`, `<opid>/parameters.json` (the best run), `<opid>/fits.tsv`, with `identifiability` also `<opid>/identifiability.json` and `<opid>/fisher.json`, with `posterior` also `<opid>/posterior.json`, with `sample` also `<opid>/posterior_sample.json`, with `report` the report in `<opid>`, with `adopt` also `fits/<opid>` (the record of the adopted fit) and `adopted.json` |
 | `identifiability` | `profiles/<pid>.json` (the profiles), `identifiability.json`, `fisher.json` and a copy of the records of the fit, `optimization_result.json` and `parameters.json` |
-| `fisher` | `fisher.json`, with `posterior` also `posterior.json`, and a copy of the records of the fit |
+| `fisher` | `fisher.json`, with `posterior` also `posterior.json`, with `sample` also `posterior_sample.json`, and a copy of the records of the fit |
 | `report` | `report/`, with `adopted` a directory per adopted fit, `<fit id>/` |
 | `adopt` | `fits/<fit id>` (the record of the fit) and `adopted.json` |
 | `petab` | `petab/training/` and, for a fit with validation data, `petab/validation/`, each `problem.yaml` with its tables, its model and its `README.md`; without `split` the one problem in `petab/`. The summary has the problems and the READMEs by their role (`problems`, `readmes`), the gaps of every problem (`gaps`) and the number of the mappings it left out by their gap (`skipped`) |
