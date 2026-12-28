@@ -175,3 +175,25 @@ def test_at_raises_for_the_changes_of_other_simulations() -> None:
     x = np.array([[0.0, 1.0, 5.0, 4.0], [0.0, 1.0, 6.0, 4.0]])
     with pytest.raises(ValueError, match="the changes of 1 simulations"):
         evaluate_reduced("at(x, 1)", {"x": x}, t, 1e-9, [np.array([1.0])])
+
+
+def test_from_zero_takes_the_first_jump_sample_and_keeps_missing_values() -> None:
+    time = np.array(
+        [[-1.0, 0.0, 0.0, 1.0, 2.0, np.inf], [-1.0, -0.5, 0.0, 1.0, 2.0, np.nan]]
+    )
+    values = {
+        "x": np.array(
+            [[30.0, 4.0, 7.0, 2.0, 3.0, 40.0], [10.0, 8.0, 4.0, np.nan, 3.0, 9.0]]
+        )
+    }
+    for expression, expected in {
+        "min_from_zero(x) - first_from_zero(x)": [-2.0, np.nan],
+        "max_from_zero(x)": [7.0, np.nan],
+        "last_from_zero(x)": [3.0, 3.0],
+        "max_from_zero(min_from_zero(x))": [2.0, np.nan],
+    }.items():
+        np.testing.assert_array_equal(
+            evaluate_reduced(expression, values, time), np.array(expected)[:, None]
+        )
+    with pytest.raises(ValueError, match="finite time"):
+        evaluate_reduced("max_from_zero(x)", values, np.full_like(time, -1.0))

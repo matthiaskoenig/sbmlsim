@@ -315,6 +315,7 @@ def run_core(
     integrator_settings: Mapping[str, Any],
     models: Mapping[str, SBMLModel] | None = None,
     request: str | None = None,
+    retain_from: tuple[float, str] | None = None,
 ) -> ScanResult:
     """Run a scan of the engine core through the planner of sbmlsim-core.
 
@@ -343,6 +344,7 @@ def run_core(
         models: the model of every key of a dimension of models, whose first
             one is `model`, `None` without one; the planner runs the points
             of a model on a batch executor of its own.
+        retain_from: optional start and unit of the shifted report interval.
         request: the text of the request of the run, which the caller wrote
             and keeps (`Simulator._request_of`); the run writes it from its
             arguments without one.
@@ -415,6 +417,12 @@ def run_core(
                     # time of a short run; a scan of a dimension of models
                     # runs on an executor of every one of its models
                     executor=None if models else model.batch_executor(threads),
+                    **(
+                        {"retain_from": retain_from}
+                        if retain_from is not None
+                        and getattr(scan_planner, "SUPPORTS_REPORT_WINDOW", False)
+                        else {}
+                    ),
                 )
             except scan_planner.ScanError as err:
                 raise scan_error(err) from err

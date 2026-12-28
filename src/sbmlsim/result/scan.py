@@ -1594,6 +1594,18 @@ def point_band(
     # the timecourses of all draws at once: a row per draw, read once, and
     # the states before the changes left out of every row in one call
     n = res.ds.sizes[across]
+    if n and time.dims == (TIME,):
+        # The grid is a coordinate shared by every draw. Resolve the states
+        # before changes once, without broadcasting the time or a mask over
+        # every draw. Only nontrivial selections need a copy of the values.
+        grid = np.asarray(time.values, dtype=float)
+        indices = np.arange(grid.size)
+        times, kept = without_states_before(grid[None, :], indices[None, :], [changes])
+        rows = _draw_rows(values, point, across, n)
+        if kept.size != grid.size:
+            rows = rows[:, kept[0].astype(np.intp)]
+        lower, median, upper = nan_quantiles(rows, [quantiles[0], 0.5, quantiles[1]])
+        return times[0], lower, median, upper
     kept_time, kept_values = without_states_before(
         _draw_rows(time, point, across, n),
         _draw_rows(values, point, across, n),

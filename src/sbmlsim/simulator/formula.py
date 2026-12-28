@@ -64,6 +64,10 @@ REDUCTIONS: dict[str, str] = {
     "min": "min(x)",
     "mean": "mean(x)",
     "at": "at(x, t)",
+    "first_from_zero": "first_from_zero(x)",
+    "last_from_zero": "last_from_zero(x)",
+    "max_from_zero": "max_from_zero(x)",
+    "min_from_zero": "min_from_zero(x)",
 }
 
 #: the reductions of a scalar of a population panel and how they are called,
@@ -1244,6 +1248,10 @@ def evaluate_reduced(
     against the timecourses, and keeps the unit of its argument:
 
     - `max(x)`, `min(x)`: the largest and the smallest value, ignoring `NaN`;
+    - `first_from_zero(x)`, `last_from_zero(x)`, `min_from_zero(x)` and
+      `max_from_zero(x)` take the indicated statistic over finite times
+      from zero, including both sides of any jump there. A missing value
+      in that interval propagates through the minimum and maximum.
     - `mean(x)`: the trapezoidal integral divided by the time between the
       first and the last time point, the value itself for a single time point;
       the two time points of the states before and after a change at its time
@@ -1287,6 +1295,8 @@ def evaluate_reduced(
         if reduction.function == "at":
             when = _apply(reduction.arguments[1], scope, formula)
             scope[reduction.symbol] = _at(x, when, time, tolerance, formula, changes)
+        elif reduction.function.endswith("_from_zero"):
+            scope[reduction.symbol] = _from_zero(reduction.function, x, time, formula)
         elif reduction.function == "mean":
             scope[reduction.symbol] = _mean(x, time, formula)
         else:
@@ -1332,6 +1342,38 @@ def _times(magnitude: np.ndarray, time: np.ndarray | None) -> np.ndarray:
     if time is None:
         return np.ones(magnitude.shape, dtype=bool)
     return np.broadcast_to(np.isfinite(np.asarray(time, dtype=float)), magnitude.shape)
+
+
+def _from_zero(function: str, x: Any, time: np.ndarray | None, formula: str) -> Any:
+    """Reduce finite samples from zero in their original order, including jumps."""
+    magnitude, units = _split(x)
+    if magnitude.ndim == 0 or (
+        _constant(magnitude) and (time is None or time.shape[-1] != 1)
+    ):
+        return x
+    if time is None:
+        raise _no_time(function, formula)
+    valid = _times(magnitude, time) & (time >= 0)
+    if not valid.any(axis=-1).all():
+        raise ValueError(f"{function} needs a finite time at or after zero.")
+    if function == "first_from_zero" or function == "last_from_zero":
+        if function == "last_from_zero":
+            valid = valid[..., ::-1]
+            magnitude = magnitude[..., ::-1]
+        index = valid.argmax(axis=-1, keepdims=True)
+        return _join(np.take_along_axis(magnitude, index, axis=-1), units)
+    maximum = function == "max_from_zero"
+    ufunc = np.maximum if maximum else np.minimum
+    return _join(
+        ufunc.reduce(
+            magnitude,
+            axis=-1,
+            where=valid,
+            initial=-np.inf if maximum else np.inf,
+            keepdims=True,
+        ),
+        units,
+    )
 
 
 def _extreme(function: str, x: Any, time: np.ndarray | None) -> Any:
@@ -2363,7 +2405,7 @@ def _scalar_reduction(
     """
     function, (x, *numbers) = reduction.function, reduction.arguments
     call = f"{function}({', '.join(a.strip() for a in reduction.arguments)})"
-    if function == "mean":
+    if function == "mean" or function.endswith("_from_zero"):
         raise _NoForm(
             f"'{call}' is no reduction of a scalar, which has at, max, min, "
             f"loglinear_intercept and loglinear_slope"

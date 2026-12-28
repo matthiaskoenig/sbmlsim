@@ -112,7 +112,7 @@ def evaluate_function(
     reduced = reduce_formula(formula)
     scope: dict[str, xr.DataArray | float] = dict(variables)
     for reduction in reduced.reductions:
-        if reduction.function in ("mean", "at"):
+        if reduction.function not in ("min", "max"):
             raise ValueError(
                 f"'{reduction.function}' in the formula '{formula}' needs the time "
                 f"points of a simulation: it is a reduction of the observables of a "

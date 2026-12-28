@@ -88,6 +88,11 @@ class SimulationExperiment:
     #: one of a base. Checked at `initialize`.
     figure_settings: ClassVar[Mapping[str, Any]] = MappingProxyType({})
 
+    #: Earliest time needed by every figure and mapping in an uncertainty
+    #: report, after time shifts. Opt in only for studies with bounded axes
+    #: and no consumers of the earlier trajectory. Exports always stay whole.
+    uncertainty_report_start: ClassVar[tuple[float, str] | None] = None
+
     @classmethod
     def preload_in_forkserver(cls) -> None:
         """Load what every worker which runs the experiment loads, once for all.
@@ -775,7 +780,17 @@ class SimulationExperiment:
             # run simulations (sets self._results)
             self._results_released = False
             with clock.phase(Phase.SIMULATIONS, "simulations", len(self._tasks)):
-                self._run_tasks(simulator, reduced_selections=reduced_selections)
+                self._run_tasks(
+                    simulator,
+                    reduced_selections=reduced_selections,
+                    retain_from=(
+                        self.uncertainty_report_start
+                        if self.uncertainty is not None
+                        and not (keep_results or save_results)
+                        and output_path is not None
+                        else None
+                    ),
+                )
 
             # evaluate mappings
             with clock.phase(Phase.DATA, "fit mappings", len(self._fit_mappings)):
@@ -881,7 +896,10 @@ class SimulationExperiment:
         )
 
     def _run_tasks(
-        self, simulator: Simulator | None, reduced_selections: bool = True
+        self,
+        simulator: Simulator | None,
+        reduced_selections: bool = True,
+        retain_from: tuple[float, str] | None = None,
     ) -> None:
         """Run the tasks of the experiment, the tasks of a model one after another.
 
@@ -928,6 +946,7 @@ class SimulationExperiment:
                         model,
                         scan,
                         on_error=self._on_error(scan),
+                        retain_from=retain_from,
                         progress=progress.scan_progress(),
                     )
                 else:

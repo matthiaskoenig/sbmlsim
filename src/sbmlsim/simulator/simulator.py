@@ -494,6 +494,7 @@ class Simulator:
         on_error: OnError = "raise",
         progress: bool | None = None,
         points: range | None = None,
+        retain_from: tuple[float, str] | None = None,
     ) -> ScanResult:
         """Run every point of a scan, or a block of its points, see the module.
 
@@ -549,6 +550,10 @@ class Simulator:
                 `range` of step 1 inside `range(scan.size)` which is not empty;
                 `None` runs the whole scan. A scan without dimensions has the
                 point 0.
+            retain_from: earliest shifted time and unit needed by a report.
+                Only plain adaptive timecourses may be shortened. The engine
+                keeps the preceding sample for interpolation and still runs
+                every dose. Omit for complete results.
 
         Returns:
             The result, see `sbmlsim.result.scan`.
@@ -574,6 +579,7 @@ class Simulator:
             on_error,
             progress,
             block if points is not None else None,
+            retain_from,
         )
 
     def _run_core(
@@ -586,6 +592,7 @@ class Simulator:
         on_error: OnError,
         progress: bool | None,
         points: range | None,
+        retain_from: tuple[float, str] | None = None,
     ) -> ScanResult:
         """Run a scan of the engine core through the planner of sbmlsim-core.
 
@@ -615,6 +622,7 @@ class Simulator:
             progress=progress,
             integrator_settings=settings_record(self.integrator_settings),
             models=keyed,
+            retain_from=retain_from,
             request=self._request_of(
                 models[0],
                 scan,

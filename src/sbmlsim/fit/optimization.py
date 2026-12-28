@@ -1157,10 +1157,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.plans: list[Plan] = []
         #: the scan of the task of every mapping, `None` for a simulation
         self.scans: list[Scan | None] = []
-        #: the simulation and the scan of every task, see `_simulation_of`
-        self._simulation_cache: dict[
-            tuple[str, str, str], tuple[Simulation, Scan | None]
-        ] = {}
         #: the start of every simulation in the time of the data and its
         #: tolerance, see `_start_of_data`
         self._data_starts: dict[tuple[int, int], tuple[float, float]] = {}
@@ -1575,6 +1571,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         # resolved mapping, see `_add_error_models`
         error_specs: list[tuple[ErrorModel | None, str | None, np.ndarray]] = []
 
+        # A task shared by several mappings uses the simulation of its first
+        # row. Discard the name lookup when building the problem is complete.
+        first_row: dict[tuple[str, str, str], int] = {}
         # Collect information for simulations
         for collection_index, mapping_collection in enumerate(self.mapping_collections):
             # get simulation experiment
@@ -1640,13 +1639,15 @@ class OptimizationProblem(ObjectJSONEncoder):
                 task_id = mapping.observable.task_id
                 task = sim_experiment._tasks[task_id]
                 model: SBMLModel = sim_experiment._models[task.model_id]
-                simulation, scan = self._simulation_of(
-                    f"{sid}.{mapping_id}",
-                    task.model_id,
-                    task.simulation_id,
-                    sim_experiment,
-                    model,
-                )
+                task_key = (sid, task.model_id, task.simulation_id)
+                row = first_row.get(task_key)
+                if row is None:
+                    simulation, scan = self._simulation_of(
+                        f"{sid}.{mapping_id}", task.simulation_id, sim_experiment, model
+                    )
+                    first_row[task_key] = len(self.simulations)
+                else:
+                    simulation, scan = self.simulations[row], self.scans[row]
                 observation = self._observation_of(
                     f"{sid}.{mapping_id}",
                     mapping,
@@ -2453,7 +2454,6 @@ class OptimizationProblem(ObjectJSONEncoder):
     def _simulation_of(
         self,
         name: str,
-        model_id: str,
         simulation_id: str,
         experiment: SimulationExperiment,
         model: SBMLModel,
@@ -2470,7 +2470,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         Args:
             name: `<experiment>.<mapping>` of the mapping which reads the
                 task, for the error.
-            model_id: the id of the model of the task.
             simulation_id: the id of the simulation of the task.
             experiment: the simulation experiment of the task.
             model: the loaded model of the task.
@@ -2484,9 +2483,6 @@ class OptimizationProblem(ObjectJSONEncoder):
             ValueError: if the simulation is a scan with a dimension which
                 does not set values, i.e. of simulations or of models.
         """
-        key = (type(experiment).__name__, model_id, simulation_id)
-        if key in self._simulation_cache:
-            return self._simulation_cache[key]
         definition = experiment._simulations[simulation_id]
         scan: Scan | None = None
         if isinstance(definition, Scan):
@@ -2503,7 +2499,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         simulation = definition.with_preinit_defaults(
             {**self.fixed_changes(model), **model.changes}
         )
-        self._simulation_cache[key] = (simulation, scan)
         return simulation, scan
 
     def fixed_changes(self, model: SBMLModel) -> dict[str, float]:
