@@ -24,6 +24,7 @@ from sbmlsim.units import (
     Quantity,
     UnitRegistry,
     UnitsInformation,
+    core_units_registry,
     international_unit_note,
 )
 from sbmlsim.units import ureg as package_ureg
@@ -1053,13 +1054,54 @@ def _unify_units(
                 f"Column '{key}' has the units {list(units)}, which are converted "
                 f"to '{column_unit}', but values which are no numbers: {err}"
             ) from err
-    for unit, scale in scales.items():
-        # all rows of the unit which carry a number, so an sd without a value follows
-        mask = carries & (df[unit_key] == unit)
-        for key in keys:
-            df.loc[mask, key] = df.loc[mask, key] * scale
+    # Keep errors with their value, including an sd in a row without a mean.
+    # Convert whole rows in one buffer rather than assigning each masked column.
+    selected = df[unit_key].where(carries)
+    rows = [
+        np.flatnonzero((selected == unit).to_numpy(dtype=bool, na_value=False))
+        for unit in scales
+    ]
+    positions = np.concatenate(rows)
+    if len(positions) and keys:
+        values = np.column_stack(
+            [df[key].to_numpy(dtype=float)[positions] for key in keys]
+        )
+        lengths = [len(indices) for indices in rows]
+        converted = _convert_groups(values, lengths, scales, column_unit, ureg)
+        df.iloc[positions, df.columns.get_indexer(keys)] = converted
     df.loc[has_unit, unit_key] = column_unit
     return column_unit
+
+
+def _convert_groups(
+    values: np.ndarray,
+    lengths: list[int],
+    scales: dict[str, float],
+    target: str,
+    ureg: UnitRegistry,
+) -> np.ndarray:
+    """Convert consecutive groups of rows, keeping the host's exact scaling rules."""
+    if ureg is package_ureg:
+        registry = core_units_registry()
+        convert = getattr(registry, "convert_groups", None)
+        if convert is not None:
+            from sbmlsim.engine import core_module
+
+            # Pint may define extra units or parse a numeric prefix differently.
+            # Only use the native path when the validated factors agree exactly.
+            try:
+                if all(
+                    registry.factor(unit, target) == scale
+                    for unit, scale in scales.items()
+                ):
+                    offsets = np.cumsum([0, *lengths]) * values.shape[1]
+                    pairs = [(unit, target) for unit in scales]
+                    return convert(values.ravel(), offsets.tolist(), pairs).reshape(
+                        values.shape
+                    )
+            except core_module("units").UnitError:
+                pass
+    return values * np.repeat(list(scales.values()), lengths)[:, None]
 
 
 #: the suffixes of the columns of the uncertainty of a column, e.g. `cp_sd`
