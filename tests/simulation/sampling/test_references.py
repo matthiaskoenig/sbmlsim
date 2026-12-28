@@ -210,3 +210,22 @@ def test_reference_uses_the_model_registry_and_scale(
     assert isinstance(alpha, registry.Quantity)
     assert alpha.m_as(kind) == pytest.approx(80 * scale, rel=1e-12, abs=0)
     assert alpha.units == registry.Unit(model.uinfo["alpha"])
+
+
+def test_reference_matrix_matches_scalar_defaults_and_independent_changes() -> None:
+    model = SBMLModel(source=sbml(), changes={"f": 3.0})
+    targets = ["pinit", "k1", "pinit"]
+    rows = [
+        Simulation(end=1),
+        Simulation(end=1, preinit_changes={"f": 5.0, "k1": 2.0}),
+        Simulation(end=1),
+    ]
+    expected = [[6.0, 0.8, 6.0], [10.0, 2.0, 10.0], [6.0, 0.8, 6.0]]
+    np.testing.assert_array_equal(
+        sampling.reference_matrix(model, targets, rows), expected
+    )
+    assert sampling.reference_matrix(model, targets, []).shape == (0, 3)
+    varied = [Simulation(end=1, seed=i) for i in (0, 1)]
+    np.testing.assert_array_equal(
+        sampling.reference_matrix(model, targets, varied), [expected[0], expected[0]]
+    )

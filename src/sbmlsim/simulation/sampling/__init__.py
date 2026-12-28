@@ -45,7 +45,11 @@ from sbmlsim.simulation.sampling.model_distributions import (
     uncertainty_dimension,
 )
 from sbmlsim.simulation.sampling.population import population
-from sbmlsim.simulation.sampling.references import parameters_of, references
+from sbmlsim.simulation.sampling.references import (
+    parameters_of,
+    reference_matrix,
+    references,
+)
 from sbmlsim.simulation.scan import Design
 
 __all__ = [
@@ -74,6 +78,7 @@ __all__ = [
     "posterior_parameters",
     "profile_parameters",
     "random",
+    "reference_matrix",
     "references",
     "sample_parameters",
     "sobol",
