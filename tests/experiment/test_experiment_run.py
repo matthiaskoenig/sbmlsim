@@ -103,6 +103,18 @@ class TwoTaskExperiment(FitMappingExperiment):
         return {}
 
 
+def test_output_planning_traverses_task_data_once_per_pass() -> None:
+    from unittest.mock import patch
+
+    runner = _runner(TwoTaskExperiment)
+    experiment = runner.experiments["TwoTaskExperiment"]
+    with patch.object(experiment, "_task_data", wraps=experiment._task_data) as reads:
+        experiment.run(runner.simulator)
+        assert reads.call_count == 1
+        experiment.to_dict()
+        assert reads.call_count == 2
+
+
 def test_the_selections_of_another_task_are_not_added() -> None:
     """The selections of a task are the data of the task, not of the model."""
     runner = _runner(TwoTaskExperiment)

@@ -1118,7 +1118,7 @@ class _PlotBuilder:
         return {"error_cap": self.capsize if capsize is None else capsize}
 
     def _selected_line(self, curve: Curve, axis: AxisKey) -> Line | None:
-        """Get the line of a curve of one point of a task, indexed with numpy.
+        """Get an aligned dataset curve or one point of a task directly with numpy.
 
         The line of `curve_lines` of a curve without `over` and errors whose
         x and y select one point of the whole arrays of one task, e.g. the
@@ -1126,12 +1126,29 @@ class _PlotBuilder:
         the arrays of the figure, without an array of their coordinates
         (`Data.selected_values`). The other curves are `None`.
         """
-        if (
-            curve.readout is not None
-            or curve.over
-            or curve.xerr is not None
-            or curve.yerr is not None
+        if curve.readout is not None or curve.over:
+            return None
+        # Columns of the same unfiltered dataset already have identical
+        # coordinates. Keep xarray alignment for different sources or filters.
+        dataset = curve.x.dset_id
+        if dataset and all(
+            d is None or (not d.task_id and d.dset_id == dataset and not d.sel)
+            for d in (curve.x, curve.y, curve.xerr, curve.yerr)
         ):
+            xunit = self.units["x"].convert
+            yunit = self.units[axis].convert
+            x, y, xerr, yerr = without_padding(
+                curve.x.dataset_values(self.experiment, xunit),
+                curve.y.dataset_values(self.experiment, yunit),
+                curve.xerr.dataset_values(self.experiment, xunit)
+                if curve.xerr is not None
+                else None,
+                curve.yerr.dataset_values(self.experiment, yunit)
+                if curve.yerr is not None
+                else None,
+            )
+            return Line(point=(), index=(), x=x, y=y, xerr=xerr, yerr=yerr)
+        if curve.xerr is not None or curve.yerr is not None:
             return None
         task = curve.x.task_id
         if task is None or task != curve.y.task_id:

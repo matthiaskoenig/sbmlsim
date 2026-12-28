@@ -905,6 +905,7 @@ class SimulationExperiment:
         if self._results is None:
             self._results = {}
         self._engine = simulator.engine
+        outputs = self._task_outputs()
         model_tasks: dict[str, list[str]] = defaultdict(list)
         for task_key, task in self._tasks.items():
             model_tasks[task.model_id].append(task_key)
@@ -916,7 +917,7 @@ class SimulationExperiment:
             for task_key in task_keys:
                 task = self._tasks[task_key]
                 scan = self._simulations[task.simulation_id]
-                observed, selections = self._task_outputs(task_key)
+                observed, selections = outputs[task_key]
                 if not reduced_selections:
                     selections = [*every, *(s for s in selections if s not in every)]
                 if not observed:
@@ -1267,24 +1268,24 @@ class SimulationExperiment:
                 ]
                 check_sel(d, d.sel, _labels(simulation))
 
-    def _task_outputs(self, task_key: str) -> tuple[list[str], list[str]]:
-        """Get the observable outputs and the selections the data of a task read.
+    def _task_outputs(self) -> dict[str, tuple[list[str], list[str]]]:
+        """Group observables and selections in data order with one traversal.
 
-        Returns:
-            The observable ids and `<id>.<parameter>` of PK observables, and the
-            selections, each in the order of the data.
+        Build the groups from the current figure and fit definitions each time
+        the experiment runs or is exported. A task may have no explicit outputs.
         """
-        observed: dict[str, None] = {}
-        selections: dict[str, None] = {}
+        observed: dict[str, dict[str, None]] = {key: {} for key in self._tasks}
+        selections: dict[str, dict[str, None]] = {key: {} for key in self._tasks}
         for d in self._task_data():
-            if d.task_id != task_key:
-                continue
+            key = str(d.task_id)
             kind = self._index_kind(d)
             if kind == "observable":
-                observed[d.selection] = None
+                observed[key][d.selection] = None
             elif kind == "selection":
-                selections[d.selection] = None
-        return list(observed), list(selections)
+                selections[key][d.selection] = None
+        return {
+            key: (list(observed[key]), list(selections[key])) for key in self._tasks
+        }
 
     def _needed_observables(self, outputs: Iterable[str]) -> list[Observable]:
         """Get the observables the outputs need, in the order of `observables()`.
@@ -1372,6 +1373,7 @@ class SimulationExperiment:
                 `sbmlsim.serialization.relative_path`; `None` for the paths
                 as they are.
         """
+        outputs = self._task_outputs()
         return {
             "experiment_id": self.sid,
             "engine": self._engine,
@@ -1388,7 +1390,7 @@ class SimulationExperiment:
                 k: {
                     **v.to_dict(),
                     "observables": [
-                        o.id for o in self._needed_observables(self._task_outputs(k)[0])
+                        o.id for o in self._needed_observables(outputs[k][0])
                     ],
                 }
                 for k, v in self._tasks.items()
@@ -1516,9 +1518,16 @@ class SimulationExperiment:
         """Write the files of a chart, or none and return the error."""
         paths: list[Path] = []
         try:
-            for fig_format in formats:
-                path = self._figure_path(results_path, key, fig_format)
-                paths.append(chart.save(path, dpi=dpi, threads=parallel.png_threads()))
+            targets = [self._figure_path(results_path, key, fmt) for fmt in formats]
+            threads = parallel.png_threads()
+            save_many = getattr(chart, "save_many", None)
+            if save_many is not None:
+                paths = targets
+                save_many(paths, dpi=dpi, threads=threads)
+            else:
+                # Earlier sbmlsim-core releases write one format at a time.
+                for path in targets:
+                    paths.append(chart.save(path, dpi=dpi, threads=threads))
         except Exception as err:
             # a figure which is reported as failed has no file
             for path in paths:

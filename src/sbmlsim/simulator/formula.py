@@ -33,14 +33,16 @@ import operator as ops
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final, override
+from typing import TYPE_CHECKING, Any, Final, override
 
 import numpy as np
-import sympy as sp
 
 from sbmlsim.engine import core_module
 from sbmlsim.population.symbols import KNOWN_PREFIX
 from sbmlsim.result.timecourse import apply_weights, grid_weights
+
+if TYPE_CHECKING:
+    import sympy as sp
 
 #: a concentration `[S]` in a formula
 _BRACKETS = re.compile(r"\[([A-Za-z_][A-Za-z0-9_]*)\]")
@@ -359,7 +361,11 @@ def _expression_tree(formula: str) -> _Node:
         raise ValueError(f"Unexpected token '{current[0]}'")
     # Check constant expressions in symbolic precision. A double may
     # underflow even when the denominator is mathematically nonzero.
-    if not has_variable:
+    # A bare integer of up to 15 digits is always real and exactly
+    # representable as a double. Keep the same tree for evaluation.
+    if not has_variable and not re.fullmatch(r" *[0-9]{1,15} *", formula):
+        import sympy as sp
+
         symbolic = parse_math(formula)
         value = symbolic.doit()
         if (

@@ -412,6 +412,43 @@ def test_the_figures_of_the_pages_are_interactive(
     assert not (tmp_path / FIGURE_SCRIPT).exists()
 
 
+def test_report_reads_each_spec_once(
+    report_and_dir: tuple[ExperimentReport, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The index and individual pages use one preparation of each figure."""
+    from unittest.mock import patch
+
+    from sbmlsim.report import experiment_report
+
+    report, output = report_and_dir
+    folder = tmp_path / "Beermann1976"
+    shutil.copytree(output / folder.name, folder)
+    specs = [folder / f"Beermann1976_{key}.json" for key in FIGURES]
+    reads: list[Path] = []
+    read = Path.read_text
+
+    def counted(path: Path, *args, **kwargs) -> str:
+        if path in specs:
+            reads.append(path)
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counted)
+    with patch.object(
+        experiment_report,
+        "write_figure_script",
+        wraps=experiment_report.write_figure_script,
+    ) as write:
+        report.create_report(tmp_path)
+    assert sorted(reads) == sorted(specs)
+    write.assert_called_once_with(tmp_path)
+    assert all(
+        "spec_src" not in entry
+        for entry in report.data_dict[folder.name]["figures"].values()
+    )
+
+
 def test_a_label_with_a_script_tag_stays_in_its_script(
     report_and_dir: tuple[ExperimentReport, Path], tmp_path: Path
 ) -> None:
