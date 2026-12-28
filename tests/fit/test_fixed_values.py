@@ -179,12 +179,9 @@ def test_a_change_of_the_model_wins_over_a_fixed_value(
     problem.initialize(fit_settings)
     model = problem.models[0]
     model.changes["Kp_hctz"] = 3.0
-    problem._simulation_cache.clear()
     experiment = next(iter(problem.runner_initialized.experiments.values()))
     task = next(iter(experiment._tasks.values()))
-    simulation, _ = problem._simulation_of(
-        "x", task.model_id, task.simulation_id, experiment, model
-    )
+    simulation, _ = problem._simulation_of("x", task.simulation_id, experiment, model)
     assert simulation.preinit_changes["Kp_hctz"] == 3.0
 
 

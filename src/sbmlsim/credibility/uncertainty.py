@@ -283,6 +283,41 @@ def _evaluate(
     Raises:
         ValueError: if the points of a draw are not the reference points.
     """
+    problem = report.problem
+    batch = getattr(problem.core, "draw_predictions", None)
+    if batch is not None and len(draws.values):
+        # The document fixes the measurement order for all draws. Check a
+        # complete metrics table against the reference once, then ask only
+        # for IPRED. Keep the per-draw route for conversions and failed runs.
+        units = problem.parameter_units
+        source = {p.pid: p.unit for p in problem.parameters}
+        if (
+            list(problem.core.parameters) == list(problem.pids)
+            and set(problem.pids) == set(draws.pids) | set(draws.fixed)
+            and all(draws.units.get(k) in (units[k], source.get(k)) for k in units)
+        ):
+            matrix = np.empty((len(draws.values), len(problem.pids)))
+            columns = {pid: j for j, pid in enumerate(draws.pids)}
+            for j, pid in enumerate(problem.pids):
+                matrix[:, j] = (
+                    draws.values[:, columns[pid]]
+                    if pid in columns
+                    else draws.fixed[pid]
+                )
+            _, first = _evaluate_draws(problem, (draws, reference), range(1))[0]
+            if first is not None:
+                try:
+                    values, failures = batch(matrix)
+                except RuntimeError, ValueError:
+                    # An unsupported batch must not lose the successful draws.
+                    pass
+                else:
+                    if (
+                        values.shape == (len(matrix), len(reference))
+                        and not any(failures)
+                        and np.array_equal(first, values[0], equal_nan=True)
+                    ):
+                        return values.T, 0
     predictions = np.full((len(reference), len(draws.values)), np.nan)
     failed = 0
     evaluated = _evaluate_draws(

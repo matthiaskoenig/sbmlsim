@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any, override
+from unittest.mock import patch
 
 import libsbml
 import numpy as np
@@ -319,6 +320,43 @@ def test_an_experiment_runs_over_the_draws(toy_with_uncertainty: Path) -> None:
     assert isinstance(band, Band)
     assert band.across == UNCERTAINTY_DIMENSION
     assert band.name == "A"
+
+
+@pytest.mark.parametrize(
+    ("draws", "report", "save", "keep", "limited"),
+    [
+        (True, True, False, False, True),
+        (True, True, True, False, False),
+        (True, True, False, True, False),
+        (True, False, False, False, False),
+        (False, True, False, False, False),
+    ],
+)
+def test_only_a_discarded_uncertainty_report_can_limit_history(
+    toy_with_uncertainty: Path,
+    tmp_path: Path,
+    draws: bool,
+    report: bool,
+    save: bool,
+    keep: bool,
+    limited: bool,
+) -> None:
+    class WindowedDecay(ToyDecay):
+        uncertainty_report_start = (0.25, "s")
+
+    exp = initialized(WindowedDecay, draws_run(toy_with_uncertainty) if draws else None)
+    simulator = Simulator(n_workers=1)
+    with patch.object(simulator, "run", wraps=simulator.run) as simulate:
+        exp.run(
+            simulator,
+            output_path=tmp_path if report else None,
+            figure_formats=["png"],
+            keep_results=keep,
+            save_results=save,
+        )
+    expected = WindowedDecay.uncertainty_report_start if limited else None
+    assert simulate.call_args_list
+    assert all(c.kwargs.get("retain_from") == expected for c in simulate.call_args_list)
 
 
 def test_a_curve_of_a_fitted_error_model_draws_its_prediction_band(

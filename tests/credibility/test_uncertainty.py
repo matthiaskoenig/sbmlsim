@@ -200,6 +200,13 @@ def test_the_propagation_of_the_adopted_fit(credibility_project: Project) -> Non
     later = ipred < 0.99
     assert (values[later].std(axis=1) > 0).all()
 
+    # Each column must agree exactly with a complete metrics evaluation.
+    from sbmlsim.credibility.uncertainty import _evaluate_draws
+
+    report = fits.reports["DECAY"]
+    for k, expected in _evaluate_draws(report.problem, (draws, fits.table), range(8)):
+        np.testing.assert_array_equal(values[:, k], expected)
+
 
 def test_the_record_needs_its_sensitivity() -> None:
     """The uncertainty record of pkpdsim 0.19 reads, one without the sensitivity not."""
