@@ -523,6 +523,58 @@ figcaption .files a + a { margin-left: 4px; }
   </div>
 </section>
 {% endif %}
+
+{% if sample %}
+<section id="posterior-samples">
+  <h2>Posterior samples</h2>
+  <p>The samples of the posterior by Markov chain Monte Carlo: the chains draw from the posterior of the fit itself, in the space the optimizer searches and between the bounds of the parameters, where the Laplace approximation replaces it by the normal of its curvature at the estimate. They follow what a normal does not describe, a parameter at a bound, a skewed posterior or more than one mode. A credible interval is the quantiles of the samples after the burn-in; the effective sample size and the split R-hat of every parameter say whether the chains sampled it enough.</p>
+  {% for problem in sample.problems %}<p class="warn">{{ problem }}</p>{% endfor %}
+  <div class="grid">
+    <div class="card wide">
+      <h3>Analysis</h3>
+      <dl class="kv">
+        {% for key, value in sample.info.items() %}<dt>{{ key }}</dt><dd class="mono">{{ value }}</dd>{% endfor %}
+      </dl>
+    </div>
+    <div class="card wide">
+      <h3>Parameters</h3>
+      <table data-filter="row">
+        <thead><tr>{% for column in sample.columns %}
+          <th{% if column.numeric %} class="num"{% endif %} data-sort="{{ 'num' if column.numeric else 'text' }}">{{ column.name }}{% if column.hint %}<span class="hint" tabindex="0" data-tip="{{ column.hint }}">?</span>{% endif %}</th>
+        {% endfor %}</tr></thead>
+        <tbody>
+        {% for row in sample.rows %}
+        <tr>{% for value in row %}<td{% if sample.columns[loop.index0].numeric %} class="num mono"{% endif %}>{{ value }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if sample.plots %}
+  <div class="grid">
+    {% for plot in sample.plots %}
+    <div class="card wide">{{ figure_of(plot) }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h3>Correlation<span class="hint" tabindex="0" data-tip="Correlation of the parameters in the samples after the burn-in, in the space of the optimizer.">?</span></h3>
+    {% if sample.note %}<p>{{ sample.note }}</p>{% endif %}
+    <div class="matrix">
+      <table>
+        <thead><tr><th></th>{% for pid in sample.pids %}<th class="num">{{ pid }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for pid in sample.pids %}
+        <tr><td>{{ pid }}</td>{% for value in sample.correlation[loop.index0] %}<td class="num mono">{{ value }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endif %}
 </div>
 
 <section id="mappings" class="tab-panel" data-panel="mappings">

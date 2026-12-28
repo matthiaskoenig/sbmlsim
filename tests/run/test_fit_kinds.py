@@ -20,7 +20,12 @@ from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import RUN_IN_THE_ENGINE
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.run import ConfigurationError, PlanMismatch
-from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ProfileSpec
+from sbmlsim.run.fit_kinds import (
+    FisherSpec,
+    FitSpec,
+    IdentifiabilitySpec,
+    ProfileSpec,
+)
 from sbmlsim.run.units import MissingUnits
 
 PROJECT = "examples.hctz_fitting.project:PROJECT"
@@ -422,6 +427,46 @@ def test_fisher_refuses_the_posterior_of_an_unconstrained_fit(
             tmp_path / "out",
             workers=1,
             inputs={"fit": fit_out},
+        )
+
+
+def test_fisher_samples_the_posterior(fit_out: Path, tmp_path: Path) -> None:
+    """The kind samples from the best runs of the fit, with a seed of its plan."""
+    from sbmlsim.fit.sampling import PosteriorSample
+
+    spec = {
+        "project": PROJECT,
+        "subset": "IV",
+        "sample": {"method": "adaptive_metropolis", "samples": 30, "starts": 2},
+    }
+    planned = run.plan("fisher", spec)
+    assert isinstance(planned, FisherSpec)
+    assert planned.sample is not None
+    assert planned.sample.seed is not None
+    # a planned spec is planned as it is
+    assert run.plan("fisher", planned) == planned
+
+    out = tmp_path / "out"
+    summary = run.execute("fisher", planned, out, workers=1, inputs={"fit": fit_out})
+    sample = PosteriorSample.read(out)
+    assert sample.pids == ["Ka_dis_hctz", "GU__HCTZABS_k", "KI__HCTZEX_k"]
+    # a chain per start, the two best runs of the fit
+    assert sample.chains.shape == (2, 31, 3)
+    assert sample.settings["seed"] == planned.sample.seed
+    assert {"sample_problems", "sample_rhat", "sample_ess", "rank"} <= set(summary)
+    assert summary["sample_problems"] == len(sample.problems)
+    assert (out / "fisher.json").exists()
+    # the same plan samples the same chains
+    again = tmp_path / "again"
+    run.execute("fisher", planned, again, workers=1, inputs={"fit": fit_out})
+    assert np.array_equal(PosteriorSample.read(again).chains, sample.chains)
+
+
+def test_the_options_of_a_sampling_are_checked() -> None:
+    with pytest.raises(ConfigurationError, match="options of a sampling"):
+        run.plan(
+            "fisher",
+            {"project": PROJECT, "subset": "IV", "sample": {"options": {"x": 1}}},
         )
 
 

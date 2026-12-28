@@ -171,7 +171,8 @@ def results_section(
 
     Returns:
         The section of the results with the sub-sections `results:parameters`,
-        `results:posterior` (with a posterior), `results:data`,
+        `results:posterior` (with a posterior), `results:sampling` (with
+        samples of the posterior), `results:data`,
         `results:metrics`, `results:figures` (if a figure exists) and
         `results:provenance`, whose items read "not recorded" for a result
         without a provenance.
@@ -181,6 +182,8 @@ def results_section(
     blocks: list[Block] = [_parameters(report, context, best, fit_id)]
     if report.posterior is not None:
         blocks.append(_posterior(report, fit_id))
+    if report.sample is not None:
+        blocks.append(_sampling(report, fit_id))
     blocks.extend(
         [
             _data(report, best, fit_id),
@@ -219,6 +222,7 @@ def fit_document(
         fisher=report.fisher,
         context=context,
         posterior=report.posterior,
+        sample=report.sample,
     )
     results = results_section(report, context, plots_dir)
     document = Document(
@@ -471,6 +475,62 @@ def _posterior(report: FitReport, fit_id: str) -> Section:
             )
         )
     return _section("Posterior", "results:posterior", blocks)
+
+
+def _sampling(report: FitReport, fit_id: str) -> Section:
+    """Write the table of the samples of the posterior of the parameters."""
+    sample = report.sample
+    assert sample is not None
+    lower, median, upper = sample.quantiles([0.025, 0.5, 0.975])
+    sd = sample.standard_deviations
+    rows = [
+        (
+            Code(pid),
+            f"{_g(median[k])} [{_g(lower[k])}, {_g(upper[k])}]",
+            _unit(report.problem.parameter_units.get(pid, sample.units[k])),
+            _g(sd[k]),
+            sample.scales[k].name,
+            f"{sample.ess[k]:.0f}" if math.isfinite(sample.ess[k]) else "-",
+            f"{sample.rhat[k]:.3f}" if math.isfinite(sample.rhat[k]) else "-",
+        )
+        for k, pid in enumerate(sample.pids)
+    ]
+    caption = (
+        f"Samples of the posterior of the fit {fit_id} by Markov chain Monte Carlo "
+        f"(the sampler {sample.method}, {sample.n_chains} chains of "
+        f"{int(sample.chains.shape[1]) - 1} samples, a burn-in of "
+        f"{sample.burn_in} samples, {sample.n_samples} samples after it), started "
+        f"at the parameter set {sample.sid}: the median with the 95 % credible "
+        "interval, the standard deviation of the samples in the space of the "
+        "optimizer (the scale), the effective sample size (ESS) and the "
+        "rank-normalized split R-hat. The samples and their correlation are in "
+        "the files of the report, posterior_sample.json and posterior_sample.tsv."
+    )
+    table = Table(
+        caption=_caption(caption),
+        header=(
+            "Parameter",
+            "Median [95% CrI]",
+            "Unit",
+            "SD",
+            "Scale",
+            "ESS",
+            "R-hat",
+        ),
+        rows=tuple(rows),
+        label=_label(f"tab:sampling:{fit_id}"),
+        align="lrlrlrr",
+    )
+    blocks: list[Block] = [table]
+    if sample.problems:
+        blocks.append(
+            p(
+                "The samples are questionable: "
+                + "; ".join(problem.rstrip(".") for problem in sample.problems)
+                + "."
+            )
+        )
+    return _section("Posterior samples", "results:sampling", blocks)
 
 
 def _data(report: FitReport, best: ParameterSet, fit_id: str) -> Section:

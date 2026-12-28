@@ -68,6 +68,7 @@ from sbmlsim.fit.posterior import (
 from sbmlsim.fit.provenance import create_provenance
 from sbmlsim.fit.result import OptimizationResult, fit_id
 from sbmlsim.fit.runner import run_optimization
+from sbmlsim.fit.sampling import SAMPLE_FILE, PosteriorSample, posterior_sample
 from sbmlsim.utils import paths_text
 
 if TYPE_CHECKING:
@@ -278,6 +279,23 @@ class FitRun:
             **kwargs,
         )
 
+    def sample(self, **kwargs: Any) -> PosteriorSample:
+        """Sample the posterior by Markov chain Monte Carlo from the best run.
+
+        Args:
+            kwargs: additional arguments of `posterior_sample`, e.g. the
+                `method`, the `samples` of a chain and the `seed`.
+
+        Returns:
+            The samples of the posterior with their diagnostics.
+        """
+        return posterior_sample(
+            problem=self.problem,
+            settings=self.result.settings_stored,
+            parameter_set=self.result.parameter_set(),
+            **kwargs,
+        )
+
     def identifiability(
         self,
         profile_settings: ProfileSettings | None = None,
@@ -477,12 +495,15 @@ class FitRecords:
         identifiability: the profiles of the parameters, `identifiability.json`.
         fisher: the Fisher information of the parameters, `fisher.json`.
         posterior: the Laplace posterior of the parameters, `posterior.json`.
+        sample: the samples of the posterior of the parameters,
+            `posterior_sample.json`.
     """
 
     opt_result: OptimizationResult | None = None
     identifiability: IdentifiabilityResult | None = None
     fisher: FisherInformation | None = None
     posterior: ParameterPosterior | None = None
+    sample: PosteriorSample | None = None
 
     @property
     def names(self) -> list[str]:
@@ -494,6 +515,7 @@ class FitRecords:
                 ("identifiability.json", self.identifiability),
                 ("fisher.json", self.fisher),
                 (POSTERIOR_FILE, self.posterior),
+                (SAMPLE_FILE, self.sample),
             ]
             if record is not None
         ]
@@ -516,6 +538,7 @@ def load_fit_records(directory: Path) -> FitRecords:
     identifiability_path = directory / "identifiability.json"
     fisher_path = directory / "fisher.json"
     posterior_path = directory / POSTERIOR_FILE
+    sample_path = directory / SAMPLE_FILE
     return FitRecords(
         opt_result=(
             OptimizationResult.from_json(opt_path) if opt_path.exists() else None
@@ -535,6 +558,7 @@ def load_fit_records(directory: Path) -> FitRecords:
         posterior=(
             ParameterPosterior.read(posterior_path) if posterior_path.exists() else None
         ),
+        sample=PosteriorSample.read(sample_path) if sample_path.exists() else None,
     )
 
 
@@ -730,6 +754,7 @@ def report_from_records(
         identifiability=records.identifiability,
         fisher=records.fisher,
         posterior=records.posterior,
+        sample=records.sample,
         show_titles=show_titles,
         mapping_figures=mapping_figures,
         context=context,
@@ -834,6 +859,7 @@ def _display_records(
         identifiability=report.identifiability,
         fisher=report.fisher,
         posterior=report.posterior,
+        sample=report.sample,
     ).names
     display.section(section, icon=icon)
     display.key_values(

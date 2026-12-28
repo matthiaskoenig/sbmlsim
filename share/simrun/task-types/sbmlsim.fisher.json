@@ -3,8 +3,71 @@
   "name": "sbmlsim.fisher",
   "description": "Fisher information of a fit",
   "settings": {
+    "$defs": {
+      "SampleSpec": {
+        "additionalProperties": false,
+        "description": "The settings of the sampling of the posterior of a fit, after the fit.\n\nThe arguments of `sbmlsim.fit.sampling.posterior_sample`.\n\nAttributes:\n    method: the sampler, one of `sbmlsim.fit.sampling.METHODS`.\n    samples: the samples of every chain (of every walker of an ensemble)\n        after its start.\n    seed: the seed of the streams of the chains; the plan sets one given\n        none (of a fit its seed), so every run of the plan and a resume\n        sample the same chains.\n    max_seconds: the seconds the sampling may take, after which it stops\n        with the samples it has; no limit without.\n    starts: the chains start at the best `starts` runs of the fit, one\n        per chain of `adaptive_metropolis` and of `nuts`; at the best run\n        alone by default.\n    options: the blocks of the settings of the sampler of sbmlsim-core,\n        `ensemble`, `proposal`, `tempering` and `nuts`, and `zscore`, the\n        threshold of the Geweke test of the burn-in.",
+        "properties": {
+          "method": {
+            "default": "ensemble",
+            "enum": [
+              "ensemble",
+              "adaptive_metropolis",
+              "parallel_tempering",
+              "adaptive_parallel_tempering",
+              "nuts"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "samples": {
+            "default": 1000,
+            "minimum": 1,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seed"
+          },
+          "max_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Seconds"
+          },
+          "starts": {
+            "default": 1,
+            "minimum": 1,
+            "title": "Starts",
+            "type": "integer"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          }
+        },
+        "title": "SampleSpec",
+        "type": "object"
+      }
+    },
     "additionalProperties": false,
-    "description": "The spec of the Fisher information of the parameters of a fit.\n\nAttributes:\n    fit: the records of the fit, the input `fit`.\n    step: the relative step of the finite differences, the default of\n        `fisher_information` without; a given step takes the differences\n        and not the sensitivities of the engine.\n    posterior: compute the Laplace approximation of the posterior from the\n        Fisher information as well, `posterior.json`.",
+    "description": "The spec of the Fisher information of the parameters of a fit.\n\nAttributes:\n    fit: the records of the fit, the input `fit`.\n    step: the relative step of the finite differences, the default of\n        `fisher_information` without; a given step takes the differences\n        and not the sensitivities of the engine.\n    posterior: compute the Laplace approximation of the posterior from the\n        Fisher information as well, `posterior.json`.\n    sample: sample the posterior by Markov chain Monte Carlo from the\n        parameter set of the fit as well, `posterior_sample.json`; the\n        plan draws its seed given none.",
     "properties": {
       "require_sensitivities": {
         "default": false,
@@ -48,6 +111,17 @@
         "default": false,
         "title": "Posterior",
         "type": "boolean"
+      },
+      "sample": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/SampleSpec"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       }
     },
     "required": [

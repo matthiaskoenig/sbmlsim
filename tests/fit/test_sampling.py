@@ -11,15 +11,26 @@ import dataclasses
 import logging
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 
+from sbmlsim.fit import cli
+from sbmlsim.fit.cli import FitRecords, FitRun, load_fit_records
+from sbmlsim.fit.methods import SAMPLERS as SAMPLER_TEXTS
+from sbmlsim.fit.methods import ReportContext, methods_section
 from sbmlsim.fit.objects import Prior, PriorDistribution
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, ObjectiveType, ParameterScaleType
 from sbmlsim.fit.posterior import posterior_laplace
+from sbmlsim.fit.report import FitReport
 from sbmlsim.fit.sampling import METHODS, SAMPLE_FILE, PosteriorSample, posterior_sample
+from sbmlsim.report.document import Document
+from sbmlsim.report.references import bibliography
+from sbmlsim.report.render import HTMLRenderer
+from sbmlsim.run.fit_kinds import SampleSpec
 from sbmlsim.simulation.sampling import Empirical, sample_parameters
 from tests.fit.test_posterior import NORMAL_2, _parameter, _problem, _pset
 
@@ -33,7 +44,7 @@ def _fit(tmp_path: Path) -> tuple[OptimizationProblem, FitSettings]:
 
 
 #: the samples of every chain and the settings of the samplers of the tests
-SAMPLERS = {
+SAMPLERS: dict[str, tuple[int, dict[str, Any]]] = {
     "ensemble": (1500, {}),
     "adaptive_metropolis": (6000, {}),
     "adaptive_parallel_tempering": (4000, {}),
@@ -219,3 +230,197 @@ def test_least_squares_is_sampled_with_the_variance_of_the_fisher_information(
     sample = posterior_sample(problem, settings, pset, samples=1500, seed=5)
     assert sample.sigma2 == pytest.approx(laplace.sigma2)
     assert sample.log_posterior[0, 0] == pytest.approx(-(sample.n - sample.k) / 2)
+
+
+# ----------------------------------------------------------------------------
+# the samples in the report, its document and its methods
+# ----------------------------------------------------------------------------
+def test_the_report_shows_the_samples(tmp_path: Path) -> None:
+    problem, settings = _fit(tmp_path)
+    pset = _pset(problem, [1.2, 2.0])
+    sample = posterior_sample(problem, settings, pset, samples=120, seed=2)
+    report = FitReport(
+        problem=problem,
+        settings=settings,
+        parameter_sets=[pset],
+        sample=sample,
+        mapping_figures=False,
+    )
+    results_dir = report.create(tmp_path / "report", name="sampling")
+
+    # the files of the samples, which the records of the fit read back
+    assert PosteriorSample.read(results_dir).to_dict() == sample.to_dict()
+    table = pd.read_csv(results_dir / "posterior_sample.tsv", sep="\t")
+    assert list(table["parameter"]) == ["p1", "p2"]
+    assert {"median", "sd", "q0.025", "q0.975", "ess", "rhat"} <= set(table.columns)
+    records = load_fit_records(results_dir)
+    assert records.sample is not None
+    assert records.sample.to_dict() == sample.to_dict()
+    assert records.posterior is None
+    assert SAMPLE_FILE in records.names
+
+    # the section of the page, after the one of a posterior, which it has not
+    html = (results_dir / "index.html").read_text(encoding="utf-8")
+    assert "could not be created" not in html
+    assert '<section id="posterior">' not in html
+    section = html[html.index('<section id="posterior-samples">') :]
+    section = section[: section.index("</section>")]
+    assert "Markov chain Monte Carlo" in section
+    for pid in ("p1", "p2"):
+        assert f"<td>{pid}</td>" in section
+    for key in ("sampler", "chains", "samples per chain", "burn-in", "seed"):
+        assert f"<dt>{key}</dt>" in section, key
+    assert "<dt>divergences</dt>" not in section
+    # 120 samples are too few, which the page says
+    assert sample.problems
+    assert section.count('<p class="warn">') == len(sample.problems)
+    assert "effective sample size" in section
+    assert 'href="posterior_sample.json"' in html
+    assert 'href="posterior_sample.tsv"' in html
+    # the marginals are drawn without the figures of the mappings
+    assert (results_dir / "plots" / "posterior_samples.svg").exists()
+    assert (results_dir / "plots" / "posterior_samples.json").exists()
+    assert 'data-figure="posterior_samples"' in section
+
+    # the methods and the results of the document
+    for text in [
+        "Posterior samples",
+        "affine invariant ensemble sampler",
+        "Goodman",
+        "Foreman-Mackey",
+        "Vehtari",
+        "Geweke",
+        "Median [95% CrI]",
+    ]:
+        assert text in html, text
+    typst = (results_dir / "report.typ").read_text(encoding="utf-8")
+    assert "<tab:sampling:observables>" in typst
+    assert (results_dir / "report.pdf").exists()
+
+
+def test_the_marginals_of_many_parameters_are_pages(
+    tmp_path: Path, fit: dict[str, PosteriorSample]
+) -> None:
+    problem, settings = _fit(tmp_path)
+    report = FitReport(
+        problem=problem,
+        settings=settings,
+        parameter_sets=[_pset(problem, [1.2, 2.0])],
+        sample=fit["nuts"],
+        mapping_figures=False,
+    )
+    assert report.marginal_pages() == [["p1", "p2"]]
+    assert [name for name, _ in report.marginal_figures()] == ["posterior_samples"]
+    spec = report.plot_marginals().spec()
+    assert len(spec["plots"]) == 2
+    # the axis of a parameter is the one of the space it was sampled in
+    assert [plot["x"]["scale"] for plot in spec["plots"]] == ["log", "linear"]
+    with pytest.raises(ValueError, match="not a page 2"):
+        report.plot_marginals(page=2)
+    # the info of the sampler of the gradient
+    context = report._sample_context(tmp_path)
+    assert context is not None
+    assert context["info"]["sampler"] == "nuts"
+    assert context["info"]["tuned iterations"] == "300"
+    assert "divergences" in context["info"]
+    # a report without samples has no marginals
+    report.sample = None
+    assert report.marginal_figures() == []
+    with pytest.raises(ValueError, match="no samples"):
+        report.plot_marginals()
+
+
+@pytest.mark.parametrize("method", SAMPLERS)
+def test_the_methods_describe_the_sampler(
+    tmp_path: Path, fit: dict[str, PosteriorSample], method: str
+) -> None:
+    problem, settings = _fit(tmp_path)
+    sample = fit[method]
+    section = methods_section(
+        problem=problem,
+        settings=settings,
+        result=None,
+        identifiability=None,
+        fisher=None,
+        context=ReportContext(),
+        sample=sample,
+    )
+    keys = [block.key for block in section.blocks]
+    assert "methods:sampling" in keys
+    assert "methods:posterior" not in keys
+    document = Document("t", (section,))
+    cited = {reference.key for reference in bibliography(document)}
+    assert set(SAMPLER_TEXTS[method][1]) <= cited
+    assert "Vehtari2021" in cited
+    html = HTMLRenderer().render(document)
+    assert "Markov chain Monte Carlo" in html
+    assert "sbmlsim-core" in html
+    # the fit minimized the posterior
+    assert "times the priors" in html
+    assert f"{sample.n_chains} chain{'' if sample.n_chains == 1 else 's'} of" in html
+    assert ("forward sensitivities" in html) == (method == "nuts")
+
+
+def test_every_sampler_has_its_methods() -> None:
+    assert set(SAMPLER_TEXTS) == set(METHODS)
+
+
+def test_the_methods_of_samples_of_least_squares(tmp_path: Path) -> None:
+    problem, settings = _problem(
+        tmp_path,
+        [_parameter("p1"), _parameter("p2")],
+        ["y", "q"],
+        objective=ObjectiveType.LEAST_SQUARES,
+    )
+    pset = _pset(problem, [1.2, 2.0])
+    sample = posterior_sample(problem, settings, pset, samples=60, seed=5)
+    section = methods_section(
+        problem=problem,
+        settings=settings,
+        result=None,
+        identifiability=None,
+        fisher=None,
+        context=ReportContext(),
+        sample=sample,
+    )
+    html = HTMLRenderer().render(Document("t", (section,)))
+    assert "variance of the weighted residuals" in html
+    assert f"{sample.sigma2:.4g}" in html
+    assert "The samples are questionable" in html
+
+
+# ----------------------------------------------------------------------------
+# the samples of a finished fit and the spec of the run layer
+# ----------------------------------------------------------------------------
+def test_a_finished_fit_samples_from_its_best_run(
+    fitted: tuple[OptimizationProblem, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    problem, result = fitted
+    calls: list[dict[str, Any]] = []
+
+    def sampled(**kwargs: Any) -> str:
+        calls.append(kwargs)
+        return "sample"
+
+    monkeypatch.setattr(cli, "posterior_sample", sampled)
+    assert FitRun(problem, result).sample(samples=10, seed=3) == "sample"
+    (call,) = calls
+    assert call["problem"] is problem
+    assert call["parameter_set"].sid == result.parameter_set().sid
+    assert (call["samples"], call["seed"]) == (10, 3)
+
+
+def test_the_records_name_the_samples(fit: dict[str, PosteriorSample]) -> None:
+    assert FitRecords(sample=fit["ensemble"]).names == [SAMPLE_FILE]
+    assert FitRecords().names == []
+
+
+def test_the_spec_of_a_sampling() -> None:
+    spec = SampleSpec.model_validate({"method": "nuts", "options": {"nuts": {}}})
+    assert (spec.samples, spec.starts, spec.seed) == (1000, 1, None)
+    with pytest.raises(ValueError, match="options of a sampling"):
+        SampleSpec.model_validate({"options": {"walkers": 8}})
+    with pytest.raises(ValueError):
+        SampleSpec.model_validate({"method": "hmc"})
+    with pytest.raises(ValueError):
+        SampleSpec.model_validate({"samples": 0})
