@@ -171,6 +171,12 @@ def save_figure(
     written_png = suffix == "png" or png_dpi is not None
     if written_png:
         dpi = png_resolution(chart, dpi, name=str(png))
+    save_many = getattr(chart, "save_many", None)
+    if save_many is not None:
+        paths = [path, path.with_suffix(".json")]
+        if suffix != "png" and png_dpi is not None:
+            paths.append(png)
+        return save_many(paths, dpi=dpi, threads=threads)
     written = [
         chart.save(path, dpi=dpi, threads=threads),
         chart.save(path.with_suffix(".json")),
@@ -494,6 +500,11 @@ def write_spec_script(path: Path) -> Path:
         The path of the script, see `spec_script_path`.
     """
     spec = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    return _write_spec_script(path, spec)
+
+
+def _write_spec_script(path: Path, spec: Mapping[str, Any]) -> Path:
+    """Write a parsed figure, sharing the input with the page dimensions."""
     text = json.dumps(page_spec(spec), allow_nan=False, separators=(",", ":"))
     script = f"sbmlsimCore.figureSpec(document.currentScript,{text});\n"
     out = spec_script_path(path)
@@ -526,7 +537,7 @@ def page_figure(path: Path, prefix: str = "") -> dict[str, Any]:
     if path.suffix.lower() != ".svg" or not path.is_file() or not path_spec.is_file():
         return {}
     spec = json.loads(path_spec.read_text(encoding="utf-8"))
-    script = write_spec_script(path)
+    script = _write_spec_script(path, spec)
     size = {k: round(spec[k]) for k in ("width", "height") if spec.get(k)}
     return {"spec_src": f"{prefix}{script.name}", **size}
 

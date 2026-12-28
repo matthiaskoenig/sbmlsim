@@ -66,74 +66,32 @@ def _link(path: PurePath) -> str:
     return path.as_posix()
 
 
-def _with_figure_specs(
-    figures: Mapping[str, dict[str, Any]], folder: Path, prefix: str = ""
-) -> dict[str, dict[str, Any]]:
-    """Write the script of the spec of every SVG figure and add it to them.
-
-    Args:
-        figures: the figures of an experiment.
-        folder: the directory of the experiment, where its figures are.
-        prefix: the path of that directory on the page, see `page_figure`.
-
-    Returns:
-        A copy of the figures with `spec_src` where the SVG and its spec
-        exist, see `page_figure`; a figure without both files has none.
-    """
-    out: dict[str, dict[str, Any]] = {}
-    for key, fig in figures.items():
+def _experiment_context(context: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """Prepare each local figure once for the experiment and the report index."""
+    figures = {}
+    for key, fig in context["figures"].items():
         entry = dict(fig)
         if fig.get("static") and fig.get("spec"):
-            entry.update(page_figure(folder / f"{fig['path']}.svg", prefix))
-        out[key] = entry
-    return out
-
-
-def _experiment_context(context: dict[str, Any], folder: Path) -> dict[str, Any]:
-    """Get the context of the page of an experiment with the specs of its figures.
-
-    Args:
-        context: the context of an experiment page.
-        folder: the directory of the experiment, where its figures are.
-
-    Returns:
-        A copy of the context whose figures carry the script of their spec,
-        see `_with_figure_specs`. A page with such a figure gets
-        `figure_script`, the script of the figures in the directory of the
-        report above the one of the experiment, see `write_figure_script`.
-    """
-    figures = _with_figure_specs(context["figures"], folder)
+            entry.update(page_figure(folder / f"{fig['path']}.svg"))
+        figures[key] = entry
     found = any("spec_src" in entry for entry in figures.values())
     script = f"../{FIGURE_SCRIPT}" if found else None
     return {**context, "figures": figures, "figure_script": script}
 
 
-def _index_context(data: Mapping[str, dict[str, Any]], folder: Path) -> dict[str, Any]:
-    """Get the context of the index of a report with the specs of its figures.
-
-    The index shows the figures of every experiment, which are in the
-    directory of the experiment next to it, so their scripts are named with
-    that directory, see `page_figure`.
-
-    Args:
-        data: the context of every experiment by its id.
-        folder: the directory of the report, which holds those of the
-            experiments.
-
-    Returns:
-        A copy of the contexts whose figures carry the script of their spec,
-        and `figure_script`, the script of the figures beside the index,
-        where the index carries such a figure.
-    """
-    out: dict[str, dict[str, Any]] = {}
-    found = False
-    for exp_id, context in data.items():
-        figures = _with_figure_specs(
-            context["figures"], folder / exp_id, prefix=f"{exp_id}/"
-        )
-        found = found or any("spec_src" in entry for entry in figures.values())
-        out[exp_id] = {**context, "figures": figures}
-    return {"data": out, "figure_script": FIGURE_SCRIPT if found else None}
+def _index_context(pages: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
+    """Resolve the prepared script paths relative to the index."""
+    data = {}
+    for exp_id, page in pages.items():
+        figures = {
+            key: {**fig, "spec_src": f"{exp_id}/{fig['spec_src']}"}
+            if "spec_src" in fig
+            else fig
+            for key, fig in page["figures"].items()
+        }
+        data[exp_id] = {**page, "figures": figures}
+    found = any(page["figure_script"] for page in pages.values())
+    return {"data": data, "figure_script": FIGURE_SCRIPT if found else None}
 
 
 class ReportResults:
@@ -354,30 +312,24 @@ class ExperimentReport:
         else:
             raise ValueError(f"Unsupported report type: '{report_type}'")
 
-        if report_type in [self.ReportType.HTML, self.ReportType.MARKDOWN]:
-            # report for individual simulation experiment
-            for exp_id, context in self.data_dict.items():
-                if report_type == self.ReportType.HTML:
-                    context = _experiment_context(context, output_path / exp_id)
-                    if context["figure_script"]:
-                        write_figure_script(output_path)
-                write_report(
-                    filename=f"{exp_id}/{exp_id}",
-                    context=context,
-                    template_str=f"experiment.{suffix}",
-                )
-
-        # index file
-        context: dict[str, Any] = {
-            "version": __version__,
-            "data": self.data_dict,
-        }
+        pages = self.data_dict
+        context: dict[str, Any] = {"version": __version__, "data": pages}
         if report_type == self.ReportType.HTML:
-            # the index shows the figures of every experiment, which it makes
-            # interactive as their own pages do
-            context.update(_index_context(self.data_dict, output_path))
+            pages = {
+                exp_id: _experiment_context(page, output_path / exp_id)
+                for exp_id, page in pages.items()
+            }
+            context.update(_index_context(pages))
             if context["figure_script"]:
                 write_figure_script(output_path)
+
+        if report_type in [self.ReportType.HTML, self.ReportType.MARKDOWN]:
+            for exp_id, page in pages.items():
+                write_report(
+                    filename=f"{exp_id}/{exp_id}",
+                    context=page,
+                    template_str=f"experiment.{suffix}",
+                )
 
         filename = filename if filename is not None else "index"
         # for latex report the pngs have to be collected with correct paths

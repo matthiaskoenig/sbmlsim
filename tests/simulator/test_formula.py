@@ -62,6 +62,22 @@ def test_compiling_a_formula_does_not_import_petab() -> None:
     assert out.stdout.strip() == "[]"
 
 
+def test_bounded_integer_needs_no_symbolic_parser() -> None:
+    """The time in an at() call retains the space after the comma."""
+    code = """
+import sys
+from sbmlsim.simulator.formula import compile_formula, reduce_formula
+
+reduce_formula("at(amount, 720)")
+assert compile_formula(" 720").evaluate([]) == 720.0
+assert compile_formula("999999999999999").evaluate([]) == 999999999999999.0
+assert "sympy" not in sys.modules
+assert compile_formula("9007199254740993").evaluate([]) == 9007199254740992.0
+assert "sympy" in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
 def test_plain_install_formula_compilers() -> None:
     """Exercise all three formula readers with authoring packages unavailable."""
     code = """

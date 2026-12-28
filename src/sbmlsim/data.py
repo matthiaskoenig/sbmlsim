@@ -56,15 +56,21 @@ def to_quantity(array: xr.DataArray, ureg: UnitRegistry | None = None) -> Quanti
     Raises:
         ValueError: if the array holds labels or has no unit.
     """
-    if array.dtype.kind not in "fiub":
-        raise ValueError(
-            f"'{array.name}' holds labels, not values, so it is no quantity."
-        )
-    unit = array.attrs.get("units")
+    return _quantity(array.values, array.attrs.get("units"), array.name, ureg)
+
+
+def _quantity(
+    values: np.ndarray,
+    unit: str | None,
+    name: Hashable | None,
+    ureg: UnitRegistry | None,
+) -> Quantity:
+    if values.dtype.kind not in "fiub":
+        raise ValueError(f"'{name}' holds labels, not values, so it is no quantity.")
     if unit is None:
-        raise ValueError(f"'{array.name}' has no unit, so it is no quantity.")
+        raise ValueError(f"'{name}' has no unit, so it is no quantity.")
     registry = ureg if ureg is not None else package_ureg
-    return registry.Quantity(np.array(array.values, dtype=float), unit)
+    return registry.Quantity(np.array(values, dtype=float), unit)
 
 
 def evaluate_function(
@@ -767,7 +773,36 @@ class Data:
         return cached
 
     def _dataset_array(self, experiment: SimulationExperiment) -> xr.DataArray:
-        """Get the column of the dataset over its rows, see `get_data`."""
+        """Get the labelled column of a dataset over its rows."""
+        rows, unit = self._dataset_rows(experiment)
+        return xr.DataArray(
+            np.asarray(rows[self.index].values),
+            dims=(ROW,),
+            coords={ROW: np.asarray(rows.index.values)},
+            attrs={"units": unit},
+        )
+
+    def dataset_values(
+        self, experiment: SimulationExperiment, to_units: str | None
+    ) -> np.ndarray:
+        """Read a column directly when a curve shares the rows of one dataset."""
+        rows, self.unit = self._dataset_rows(experiment)
+        values = np.asarray(rows[self.index].values)
+        if to_units is None:
+            return values
+        try:
+            quantity = _quantity(values, self.unit, self.sid, experiment.ureg).to(
+                to_units
+            )
+        except DimensionalityError:
+            logger.error("Could not convert '%s' to units '%s'.", self, to_units)
+            raise
+        return np.asarray(quantity.magnitude, dtype=float)
+
+    def _dataset_rows(
+        self, experiment: SimulationExperiment
+    ) -> tuple[pd.DataFrame, str | None]:
+        """Validate a dataset column and select its rows and original unit."""
         if not experiment._datasets:
             experiment._datasets = experiment.datasets()
         dset = experiment._datasets[str(self.dset_id)]
@@ -795,13 +830,7 @@ class Data:
                 self.dset_id,
             )
             raise
-        rows = _rows(dset, self.sel, self)
-        return xr.DataArray(
-            np.asarray(rows[self.index].values),
-            dims=(ROW,),
-            coords={ROW: np.asarray(rows.index.values)},
-            attrs={"units": unit},
-        )
+        return _rows(dset, self.sel, self), unit
 
     def _task_array(self, experiment: SimulationExperiment) -> xr.DataArray:
         """Get the variable or coordinate of the result of the task, see `get_data`."""

@@ -109,6 +109,19 @@ def test_figures_are_svg_and_json_by_default(tmp_path: Path) -> None:
     assert not (tmp_path / f"{experiment.sid}_fig.png").exists()
 
 
+def test_all_formats_are_requested_in_one_save(tmp_path: Path) -> None:
+    """A chart supporting multi-format saving receives the files together."""
+    from unittest.mock import patch
+
+    chart = _chart()
+    experiment, _ = _experiment(_Repressilator)
+    with patch.object(chart, "save_many", create=True) as save:
+        saved = experiment.save_figures(tmp_path, {"fig": chart})
+    save.assert_called_once()
+    assert save.call_args.args[0] == saved["fig"]
+    assert [p.suffix for p in saved["fig"]] == [".svg", ".json"]
+
+
 def test_the_formats_of_a_run() -> None:
     """The formats are lower case, without duplicates and end with the spec."""
     assert FIGURE_FORMATS == ("svg", "png", "json")

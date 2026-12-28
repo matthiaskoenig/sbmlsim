@@ -18,7 +18,7 @@ from sbmlsim.experiment import (
 )
 from sbmlsim.experiment.runner import run_experiments
 from sbmlsim.model import AbstractModel
-from sbmlsim.plot import Axis, Chart, Figure
+from sbmlsim.plot import Axis, Figure
 from sbmlsim.report.experiment_report import ExperimentReport
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.simulation import Simulation
@@ -386,7 +386,8 @@ def test_a_figure_failing_in_its_second_format_keeps_no_file(
     def broken(*args: Any, **kwargs: Any) -> bytes:
         raise RuntimeError("no png")
 
-    monkeypatch.setattr(Chart, "png", broken)
+    # Exercise the renderer failure for both single and multi-format saves.
+    monkeypatch.setattr("sbmlsim_core.chart.builder.render_png", broken)
     (result,) = _runner(GoodExperiment).run_experiments(
         output_path=tmp_path, figure_formats=["svg", "png"]
     )

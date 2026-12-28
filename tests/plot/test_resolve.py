@@ -9,10 +9,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.stats import norm
 
-from sbmlsim.data import Data
+from sbmlsim.data import Data, DataSet
 from sbmlsim.engine import import_core
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.fit.error_model import ObservationNoise
@@ -222,6 +223,49 @@ def test_axis_bounds_reverse_and_grid(experiment: SimulationExperiment) -> None:
     # matplotlib kept the marks of the ticks whose labels it hid
     assert spec["y"]["tick_marks_visible"] is True
     assert "tick_marks_visible" not in spec["x"]
+
+
+def test_dataset_curve_uses_the_same_rows_for_values_and_errors(
+    experiment: SimulationExperiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Direct columns and the labelled path have the same units and padding."""
+    frame = pd.DataFrame(
+        {
+            "time": [0.0, np.nan, 2.0],
+            "time_unit": ["hr"] * 3,
+            "mean": [1.0, 3.0, 5.0],
+            "mean_sd": [0.2, 0.3, 0.4],
+            "unit": ["mg/l"] * 3,
+            "group": ["all"] * 3,
+        },
+        index=[5, 3, 1],
+    )
+    monkeypatch.setitem(experiment._datasets, "study", DataSet.from_df(frame))
+
+    def draw(sel: dict[str, str]) -> dict:
+        return _plot(
+            experiment,
+            lambda p: p.curve(
+                x=Data("time", dataset="study", sel=sel),
+                y=Data("mean", dataset="study", sel=sel),
+                yerr=Data("mean_sd", dataset="study", sel=sel),
+            ),
+            xaxis=Axis("time", unit="min"),
+            yaxis=Axis("C", unit="ug/l"),
+        )
+
+    labelled = draw({"group": "all"})
+
+    def no_array(*args, **kwargs):
+        pytest.fail("A curve with shared rows does not need labelled arrays")
+
+    monkeypatch.setattr(Data, "_dataset_array", no_array)
+    direct = draw({})
+    assert direct == labelled
+    (line,) = direct["elements"]
+    assert line["x"] == pytest.approx([0.0, 120.0])
+    assert line["y"] == pytest.approx([1000.0, 5000.0])
+    assert line["yerr"] == pytest.approx([200.0, 400.0])
 
 
 def test_curve_with_errors(experiment: SimulationExperiment) -> None:
