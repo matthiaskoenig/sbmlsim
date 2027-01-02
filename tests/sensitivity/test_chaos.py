@@ -15,6 +15,7 @@ from sbmlsim.sensitivity.chaos import (
     POINTS_PER_TERM,
     TRUNCATIONS,
     PolynomialChaos,
+    _pce_groups,
     choose_truncation,
     design_matrix,
     expansion,
@@ -429,6 +430,50 @@ def test_one_fit_serves_every_observable(monkeypatch: pytest.MonkeyPatch) -> Non
     np.testing.assert_allclose(
         alone["y_max.S1"].values, s["y_max.S1"].values, rtol=0, atol=1e-14
     )
+
+
+def test_groups_share_a_qr_only_for_compatible_designs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retain group-specific failed, constant and time-dependent outputs."""
+    model = Simulator().load(sbml(ISHIGAMI))
+
+    def scan(seed: int, steps: int) -> ScanResult:
+        return Simulator(n_workers=1).run(
+            model,
+            Scan(Simulation(end=1, steps=steps), [sampling.lhs(BOUNDS, 96, seed=seed)]),
+            [Formula("y_max", "max(y)"), Formula("yt", "y")],
+        )
+
+    first, second, other = scan(5, 1), scan(5, 3), scan(7, 1)
+    second.ds["yt"].loc[{"time": 0.0}] = 4.0
+    second.ds["y_max"].values[0] = np.nan
+    scalar = _run(sampling.lhs(BOUNDS, 96, seed=5))
+    scans = [first, second, scalar, first, other]
+    separate = [pce(s, degree=3, second_order=True) for s in scans]
+    calls = _core_fits(monkeypatch)
+    together = list(
+        _pce_groups(scans, degree=3, q=1.0, max_interaction=None, second_order=True)
+    )
+    assert calls == [(96, 6), (96, 1), (96, 3), (96, 3)]
+    for joint, single in zip(together, separate, strict=True):
+        assert joint.ds.identical(single.ds)
+
+
+def test_supported_group_does_not_hide_an_unsupported_group() -> None:
+    model = Simulator().load(sbml(ISHIGAMI))
+    scan = Scan(Simulation(end=1, steps=1), [sampling.lhs(BOUNDS, 96, seed=5)])
+    res = Simulator(n_workers=1).run(model, scan, [Formula("yt", "y")])
+    # The values vary, but their variance underflows. No candidate can fit
+    # either column of this group, even if the other group has finite errors.
+    tiny = ScanResult(res.ds.copy(deep=True))
+    tiny.ds["yt"].values[:] *= 1e-250
+    with pytest.raises(ValueError, match="No degree of the basis"):
+        list(
+            _pce_groups(
+                [res, tiny], degree=3, q=1.0, max_interaction=None, second_order=False
+            )
+        )
 
 
 def test_a_scan_of_constant_observables_fits_nothing(

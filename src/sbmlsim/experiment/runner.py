@@ -85,6 +85,7 @@ from sbmlsim.experiment.progress import (
     show_timings,
     total_seconds,
 )
+from sbmlsim.experiment.sharing import Batch, Transfers, batches
 from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.model.model_sbml import IntegratorSetting, _is_hierarchical, load_model
 from sbmlsim.plot import FigureSettings
@@ -491,6 +492,10 @@ class ExperimentRunner:
         jobs = self._jobs(output_path, formats, figure_formats, options)
         spread = self._workers(n_workers, jobs, options)
         workers = spread.workers
+        groups = batches(
+            {sid: self.experiments[sid] for sid in jobs},
+            enabled=type(self.simulator) is Simulator and reduced_selections,
+        )
         # the pool started while the experiments were initialized, if it is
         # the pool this run needs, see `_EarlyPool`
         early, self._early = self._early, None
@@ -568,20 +573,23 @@ class ExperimentRunner:
                     close=True,
                 )
             )
-            futures: dict[str, Future[_Outcome]] = {}
+            futures: dict[str, Future[dict[str, _Outcome]]] = {}
 
-            def run_one(sid: str) -> ExperimentResult:
+            def run_one(
+                sid: str, transfers: Transfers | None = None
+            ) -> ExperimentResult:
                 """Run an experiment here, or take the outcome of its worker."""
                 logger.debug("Running SimulationExperiment: '%s'", sid)
                 # ExperimentResult used to create report; an error of the
                 # experiment or of a figure is logged and recorded in it
-                outcome = self._outcome(futures.get(sid))
+                outcome = self._outcome(futures.get(sid), sid)
                 result = (
                     self._run_experiment(
                         sid,
                         output_path / sid,
                         formats,
                         figure_formats=figure_formats,
+                        transfers=transfers,
                         **options,
                     )
                     if outcome is None
@@ -612,13 +620,17 @@ class ExperimentRunner:
                 stack.callback(parallel.stop, executor)
                 # the most expensive experiments first, so that none of them
                 # starts last and keeps the others waiting
-                futures.update(
-                    (sid, executor.submit(_run_job, jobs[sid]))
-                    for sid in sorted(
-                        (s for s in jobs if s not in spread.in_process),
-                        key=lambda sid: -_cost(self.experiments[sid]),
+                for group in sorted(
+                    groups,
+                    key=lambda g: -max(_cost(self.experiments[s]) for s in g.names),
+                ):
+                    if spread.in_process.intersection(group.names):
+                        continue
+                    future = executor.submit(
+                        _run_batch, group, {sid: jobs[sid] for sid in group.names}
                     )
-                )
+                    for sid in group.names:
+                        futures[sid] = future
             for sid, future in futures.items():
                 future.add_done_callback(_on_done(display, count, sid))
             # the experiment here counts among the busy workers of the pool,
@@ -629,9 +641,11 @@ class ExperimentRunner:
                 if executor is not None
                 else contextlib.nullcontext()
             ):
-                for sid in self._order:
-                    if sid in spread.in_process and sid not in self.failed:
-                        done[sid] = run_one(sid)
+                for group in groups:
+                    if executor is None or spread.in_process.intersection(group.names):
+                        transfers = Transfers(group) if group.links else None
+                        for sid in group.names:
+                            done[sid] = run_one(sid, transfers)
             for sid in self._order:
                 if sid in done:
                     continue
@@ -800,7 +814,9 @@ class ExperimentRunner:
         return _serial_reason(jobs.values(), options, self.ureg, self.simulator)
 
     @staticmethod
-    def _outcome(future: Future[_Outcome] | None) -> _Outcome | None:
+    def _outcome(
+        future: Future[dict[str, _Outcome]] | None, sid: str
+    ) -> _Outcome | None:
         """Get the outcome of an experiment in a worker and log its messages.
 
         `None` without a worker or when the worker died, e.g. by a crash of
@@ -809,7 +825,7 @@ class ExperimentRunner:
         if future is None:
             return None
         try:
-            outcome = future.result()
+            outcome = future.result()[sid]
         except BrokenProcessPool:
             logger.error(
                 "The worker of the experiment died, it runs in this process again"
@@ -826,6 +842,7 @@ class ExperimentRunner:
         formats: list[str],
         *,
         figure_formats: list[str] | None,
+        transfers: Transfers | None = None,
         **options: Any,
     ) -> ExperimentResult:
         """Run an experiment, an error which escapes its `run` is recorded.
@@ -843,6 +860,7 @@ class ExperimentRunner:
             output_path: the directory of the experiment.
             formats: the figure formats of the run.
             figure_formats: the figure formats as given by the caller.
+            transfers: the study outputs handed to figures in this batch.
             **options: the other arguments of `SimulationExperiment.run`.
         """
         experiment = self.experiments[sid]
@@ -869,6 +887,7 @@ class ExperimentRunner:
         started = time.time()
         begin = time.perf_counter()
         try:
+            experiment._transfers = transfers
             result = experiment.run(**kwargs)
         except Exception as err:
             if self.on_error == "raise":
@@ -883,6 +902,8 @@ class ExperimentRunner:
                 formats,
                 started,
             )
+        finally:
+            experiment._transfers = None
         # the keys of a failing `charts()` are not known
         self._remove_unknown_figure_files(result, formats)
         return dataclasses.replace(
@@ -1341,7 +1362,13 @@ def _logger_levels() -> dict[str, int]:
     return levels
 
 
-def _run_job(job: _Job) -> _Outcome:
+def _run_batch(batch: Batch, jobs: Mapping[str, _Job]) -> dict[str, _Outcome]:
+    """Run each study before its consumers without transferring arrays by IPC."""
+    transfers = Transfers(batch) if batch.links else None
+    return {sid: _run_job(jobs[sid], transfers) for sid in batch.names}
+
+
+def _run_job(job: _Job, transfers: Transfers | None = None) -> _Outcome:
     """Run an experiment in a worker, see the module.
 
     The models of the experiments of the worker are kept for the next
@@ -1381,6 +1408,7 @@ def _run_job(job: _Job) -> _Outcome:
                     job.output_path,
                     job.formats,
                     figure_formats=job.figure_formats,
+                    transfers=transfers,
                     **job.options,
                 )
             )
@@ -1455,7 +1483,7 @@ def _set_events(events: Queue[Event]) -> None:
 
 def _on_done(
     display: RunProgress | None, count: Callable[..., None], sid: str
-) -> Callable[[Future[_Outcome]], None]:
+) -> Callable[[Future[dict[str, _Outcome]]], None]:
     """Get what counts an experiment of a worker as done when its result arrives.
 
     The results arrive in the order the experiments end, while the loop of
@@ -1469,7 +1497,7 @@ def _on_done(
         sid: the experiment.
     """
 
-    def done(future: Future[_Outcome]) -> None:
+    def done(future: Future[dict[str, _Outcome]]) -> None:
         """Count the experiment, or note that its worker died."""
         if future.cancelled():
             return
@@ -1477,7 +1505,7 @@ def _on_done(
             if display is not None:
                 display.note(sid, "[yellow]its worker died, it runs again")
             return
-        outcome = future.result()
+        outcome = future.result()[sid]
         count(sid, failed=bool(outcome.error or outcome.failed_figures))
 
     return done

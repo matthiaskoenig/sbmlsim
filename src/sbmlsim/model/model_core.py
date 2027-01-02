@@ -119,6 +119,7 @@ REQUEST_SETTINGS: Final[frozenset[str]] = frozenset(
         "stiff",
         "maximum_bdf_order",
         "maximum_adams_order",
+        "replay_rate_rules",
     }
 )
 

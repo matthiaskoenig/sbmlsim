@@ -61,7 +61,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -438,6 +438,44 @@ def pce(
         ValueError: if the scan has no such design, the design has a
             correlation, or no degree is supported by the points.
     """
+    return next(
+        _pce_groups(
+            [result],
+            observables=observables,
+            degree=degree,
+            q=q,
+            max_interaction=max_interaction,
+            second_order=second_order,
+            dim=dim,
+            tolerance=tolerance,
+        )
+    )
+
+
+@dataclass
+class _ChaosGroup:
+    """The columns of one scan and the layout to restore after a joint fit."""
+
+    result: ScanResult
+    dim: str
+    parameters: list[str]
+    cube: np.ndarray
+    fitted: list[tuple[dict[str, np.ndarray], np.ndarray, np.ndarray]]
+    shapes: list[tuple[str, list[str], tuple[int, ...]]]
+    options: dict[str, Any]
+
+
+def _prepare_group(
+    result: ScanResult,
+    observables: Sequence[str] | None,
+    dim: str | None,
+    tolerance: float | None,
+    degree: int,
+    q: float,
+    max_interaction: int | None,
+    second_order: bool,
+) -> _ChaosGroup:
+    """Filter failed and constant columns independently for each scan."""
     tolerance = constant_tolerance(result, tolerance)
     dim, design = design_of(result, set(METHODS), dim)
     if design.options.get("correlation") is not None:
@@ -449,8 +487,6 @@ def pce(
     parameters, cube = _unit_points(result, dim, design)
     d = len(parameters)
     pairs = ["S2"] if second_order else []
-    indices: dict[str, tuple[list[str], np.ndarray]] = {}
-    units: dict[str, str] = {}
     failed = 0
     order = np.argsort(np.asarray(result.ds[dim].values))
     # the points and the basis are those of every observable, so the elements
@@ -481,16 +517,38 @@ def pce(
         estimated = usable[varying]
         fitted.append((out, estimated, flat[:, estimated]))
         shapes.append((name, others, values.shape[1:]))
+    _warn_failed(failed)
+    options = {
+        **design.options,
+        "degree": degree,
+        "q": q,
+        "max_interaction": max_interaction,
+        "second_order": second_order,
+        "tolerance": tolerance,
+    }
+    return _ChaosGroup(result, dim, parameters, cube, fitted, shapes, options)
+
+
+def _fit_groups(groups: Sequence[_ChaosGroup]) -> None:
+    """Fit the varying columns on a common design with one native QR."""
+    first = groups[0]
+    fitted = [entry for group in groups for entry in group.fitted]
     columns = [block for _, _, block in fitted]
     if sum(block.shape[1] for block in columns):
         chaos = fit_chaos(
-            cube,
+            first.cube,
             np.concatenate(columns, axis=1),
-            degree=degree,
-            q=q,
-            max_interaction=max_interaction,
-            parameters=parameters,
+            degree=first.options["degree"],
+            q=first.options["q"],
+            max_interaction=first.options["max_interaction"],
+            parameters=first.parameters,
         )
+        # The core refuses a fit whose every column has non-finite error.
+        # An adjacent group's finite columns must not hide that refusal.
+        if len(groups) > 1 and not np.isfinite(chaos.loo).all():
+            for group in groups:
+                _fit_groups([group])
+            return
         found = {
             "S1": chaos.first_order(),
             "ST": chaos.total_order(),
@@ -499,7 +557,7 @@ def pce(
             "mean": chaos.mean,
             "sd": np.sqrt(chaos.variance),
         }
-        if pairs:
+        if first.options["second_order"]:
             found["S2"] = chaos.second_order()
         start = 0
         for out, estimated, block in fitted:
@@ -507,7 +565,17 @@ def pce(
             start = part.stop
             for key, array in found.items():
                 out[key][..., estimated] = array[..., part]
-    for (name, others, shape), (out, _, _) in zip(shapes, fitted, strict=True):
+
+
+def _group_result(group: _ChaosGroup) -> SensitivityResult:
+    """Restore one group's units, axes and observable names."""
+    result = group.result
+    pairs = ["S2"] if group.options["second_order"] else []
+    indices: dict[str, tuple[list[str], np.ndarray]] = {}
+    units: dict[str, str] = {}
+    for (name, others, shape), (out, _, _) in zip(
+        group.shapes, group.fitted, strict=True
+    ):
         unit = result.units.get(name, "")
         for key in ("S1", "ST", *pairs):
             lead = [PARAMETER, PARAMETER_2] if key in pairs else [PARAMETER]
@@ -518,13 +586,70 @@ def pce(
         for key in ("loo", "degree", "mean", "sd"):
             indices[f"{name}.{key}"] = (others, out[key].reshape(shape))
             units[f"{name}.{key}"] = unit if key in ("mean", "sd") else "dimensionless"
-    _warn_failed(failed)
-    options = {
-        **design.options,
-        "degree": degree,
-        "q": q,
-        "max_interaction": max_interaction,
-        "second_order": second_order,
-        "tolerance": tolerance,
-    }
-    return _assemble(result, dim, "pce", options, parameters, indices, units)
+    return _assemble(
+        result, group.dim, "pce", group.options, group.parameters, indices, units
+    )
+
+
+def _pce_groups(
+    results: Iterable[ScanResult],
+    *,
+    degree: int,
+    q: float,
+    max_interaction: int | None,
+    second_order: bool,
+    observables: Sequence[str] | None = None,
+    dim: str | None = None,
+    tolerance: float | None = None,
+) -> Iterator[SensitivityResult]:
+    """Share a QR between consecutive compatible groups, in output order.
+
+    All columns passed to the fit have every design row. The rank, basis
+    and QR depend only on the ordered unit points and parameter names. A
+    scalar fit uses the core's pairwise sums, so leave it on its own.
+    """
+    pending: list[_ChaosGroup] = []
+    size = 0
+
+    def flush() -> Iterator[SensitivityResult]:
+        if pending:
+            _fit_groups(pending)
+            yield from map(_group_result, pending)
+            pending.clear()
+
+    for result in results:
+        group = _prepare_group(
+            result,
+            observables,
+            dim,
+            tolerance,
+            degree,
+            q,
+            max_interaction,
+            second_order,
+        )
+        count = sum(block.shape[1] for _, _, block in group.fitted)
+        # Bound retained scans and their fit input when an analysis has many
+        # groups. One very large group still fits exactly as it did on its own.
+        extra = (
+            result.ds.nbytes
+            + group.cube.nbytes
+            + sum(
+                block.nbytes + selected.nbytes + sum(v.nbytes for v in out.values())
+                for out, selected, block in group.fitted
+            )
+        )
+        if pending and (
+            size + extra > 64 * 1024**2
+            or count == 1
+            or pending[0].parameters != group.parameters
+            or not np.array_equal(pending[0].cube, group.cube)
+        ):
+            yield from flush()
+            size = 0
+        pending.append(group)
+        size += extra
+        if count == 1:
+            yield from flush()
+            size = 0
+    yield from flush()

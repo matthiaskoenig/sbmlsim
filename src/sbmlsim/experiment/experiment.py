@@ -47,6 +47,7 @@ from sbmlsim.units import ureg as package_ureg
 if TYPE_CHECKING:
     # the chart builder of sbmlsim-core, imported when a figure is drawn, so
     # importing sbmlsim imports no bindings of sbmlsim-core
+    from sbmlsim.experiment.sharing import Transfers
     from sbmlsim.plot.chart import Chart
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,10 @@ class SimulationExperiment:
     #: report, after time shifts. Opt in only for studies with bounded axes
     #: and no consumers of the earlier trajectory. Exports always stay whole.
     uncertainty_report_start: ClassVar[tuple[float, str] | None] = None
+
+    #: Opt into sharing included studies whose simulations are named
+    #: <experiment id><separator><simulation id>, see simulation_sources.
+    study_separator: ClassVar[str | None] = None
 
     @classmethod
     def preload_in_forkserver(cls) -> None:
@@ -173,6 +178,8 @@ class SimulationExperiment:
         self._tasks: dict[str, Task] = {}
         self._figures: dict[str, Figure] = {}
         self._results: dict[str, ScanResult] = {}
+        self._transfers: Transfers | None = None
+        self._report_only = False
         # the results were released after the run wrote its outputs
         self._results_released: bool = False
         # the engine of the simulator which ran the tasks, see `to_dict`
@@ -416,6 +423,36 @@ class SimulationExperiment:
         The child classes fill out the information.
         """
         return {}
+
+    def simulation_sources(self) -> Mapping[str, tuple[str, str]]:
+        """Identify simulations included from other experiments in this run.
+
+        Return local simulation ids mapped to pairs of experiment id and
+        simulation id. The runner may co-schedule such experiments and hand
+        over columns when their resolved requests match. A figure also runs
+        alone, without the studies it includes. Override this method if
+        the names of the simulations do not follow a common convention.
+        """
+        if not self.study_separator:
+            return {}
+        sources = {}
+        for sid in self._simulations:
+            study, separator, key = sid.partition(self.study_separator)
+            if study and separator and key:
+                sources[sid] = (study, key)
+        return sources
+
+    def uncertainty_report_outputs(
+        self, simulation_id: str
+    ) -> tuple[Sequence[Observable], Sequence[str]] | None:
+        """Choose the observables and selections of a report-only task.
+
+        Return None to use all outputs of the task. This hook is only for
+        uncertainty figures that can consume reductions instead of entire
+        trajectories. Kept or exported results and fit mappings always use
+        the original task outputs.
+        """
+        return None
 
     def simulations(self) -> Mapping[str, Simulation | Scan]:
         """Define simulation definitions.
@@ -785,16 +822,17 @@ class SimulationExperiment:
                 clock.phase(Phase.SIMULATIONS, "simulations", len(self._tasks)),
                 equilibration_batch(),
             ):
+                self._report_only = (
+                    self.uncertainty is not None
+                    and not (keep_results or save_results)
+                    and output_path is not None
+                )
                 self._run_tasks(
                     simulator,
                     reduced_selections=reduced_selections,
-                    retain_from=(
-                        self.uncertainty_report_start
-                        if self.uncertainty is not None
-                        and not (keep_results or save_results)
-                        and output_path is not None
-                        else None
-                    ),
+                    retain_from=self.uncertainty_report_start
+                    if self._report_only
+                    else None,
                 )
 
             # evaluate mappings
@@ -870,6 +908,7 @@ class SimulationExperiment:
             error = f"{type(err).__name__}: {err}"
 
         finally:
+            self._report_only = False
             if not keep_results:
                 # every output is written, the report needs no results
                 self._results = {}
@@ -944,9 +983,32 @@ class SimulationExperiment:
                 if not reduced_selections:
                     selections = [*every, *(s for s in selections if s not in every)]
                 if not observed:
-                    # the selections of the data of this task, not the ones of
-                    # the other tasks of the model
+                    # Keep the declared selections of the task on the model
+                    # even when the report only retains their reductions.
                     model.set_selections(sorted({TIME, *selections}))
+                report = (
+                    self.uncertainty_report_outputs(task.simulation_id)
+                    if self._report_only
+                    and reduced_selections
+                    and not self._fit_mappings
+                    else None
+                )
+                if report is not None or observed:
+                    if report is None:
+                        observables = self._needed_observables(observed)
+                        keep = [*observed, *selections]
+                    else:
+                        observables, curves = report
+                        keep = [*(o.id for o in observables), *curves]
+                    self._results[task_key] = simulator.run(
+                        model,
+                        scan,
+                        observables,
+                        keep=keep,
+                        on_error=self._on_error(scan),
+                        progress=progress.scan_progress(),
+                    )
+                elif self._transfers is None:
                     self._results[task_key] = simulator.run(
                         model,
                         scan,
@@ -955,12 +1017,13 @@ class SimulationExperiment:
                         progress=progress.scan_progress(),
                     )
                 else:
-                    self._results[task_key] = simulator.run(
+                    self._results[task_key] = self._transfers.run(
+                        (self.sid, task_key),
+                        simulator,
                         model,
                         scan,
-                        self._needed_observables(observed),
-                        keep=[*observed, *selections],
                         on_error=self._on_error(scan),
+                        retain_from=retain_from,
                         progress=progress.scan_progress(),
                     )
                 self._report_failed_draws(task_key)
