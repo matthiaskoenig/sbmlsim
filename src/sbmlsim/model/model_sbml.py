@@ -98,6 +98,7 @@ class IntegratorSettings(TypedDict, total=False):
     absolute_tolerance: float | AbsoluteTolerance
     relative_tolerance: float
     stiff: bool
+    replay_rate_rules: bool
     initial_time_step: float
     minimum_time_step: float
     maximum_time_step: float
@@ -671,7 +672,7 @@ class SBMLModel(AbstractModel):
         A request of the engine has a field for `absolute_tolerance` (a float
         or an `AbsoluteTolerance`, sent as the tolerance of every state, see
         `request_settings`), `relative_tolerance`, `maximum_num_steps`,
-        `maximum_time_step`, `initial_time_step`, `stiff`,
+        `maximum_time_step`, `initial_time_step`, `stiff`, `replay_rate_rules`,
         `maximum_bdf_order`, `maximum_adams_order` and `minimum_time_step`
         (`REQUEST_SETTINGS`), every other name is refused: the linear solver
         and the Jacobian are chosen by the engine and the output is stated
@@ -1485,7 +1486,7 @@ def _checked_settings(
     Returns:
         The settings of a request: the absolute tolerance an
         `AbsoluteTolerance`, the maximum number of steps and the orders
-        integers, `stiff` a boolean, the others floats.
+        integers, `stiff` and `replay_rate_rules` booleans, the others floats.
 
     Raises:
         ValueError: if the integrator has no setting of a name, or a value
@@ -1498,8 +1499,7 @@ def _checked_settings(
             if isinstance(value, bool):
                 raise ValueError("The absolute tolerance is a number.")
             checked[key] = AbsoluteTolerance.of(value)
-        elif key == "stiff":
-            # the one boolean setting, BDF or Adams
+        elif key in ("stiff", "replay_rate_rules"):
             if isinstance(value, AbsoluteTolerance) or float(value) not in (
                 0.0,
                 1.0,

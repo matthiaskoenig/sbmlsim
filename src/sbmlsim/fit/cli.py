@@ -686,6 +686,7 @@ def report_from_records(
     groupings: Sequence[Grouping] | None = None,
     problem: OptimizationProblem | None = None,
     settings: FitSettings | None = None,
+    take_problem: bool = False,
 ) -> FitReport:
     """Build the report of a stored fit from the records of its folder.
 
@@ -724,6 +725,8 @@ def report_from_records(
         problem: the problem of the report, `problem_of_records` of the
             definition and the records by default; a caller which built it
             already, e.g. to send its definition to a pool, passes it.
+        take_problem: transfer exclusive ownership of the supplied problem and
+            its runtime to this report. By default the report owns a fresh copy.
         settings: the settings of the report, `settings_of` the definition
             and the records by default.
 
@@ -738,8 +741,6 @@ def report_from_records(
         parameter_sets = parameters
     else:
         parameter_sets = load_parameter_sets(parameters)
-    # the problem is a definition, `FitReport` initializes a copy of its own
-    # with the settings, so later fits and edits cannot change the report
     from sbmlsim.fit.report import FitReport
 
     return FitReport(
@@ -749,6 +750,7 @@ def report_from_records(
             else problem
         ),
         settings=settings_of(definition, records) if settings is None else settings,
+        take_problem=take_problem,
         parameter_sets=parameter_sets,
         opt_result=records.opt_result,
         identifiability=records.identifiability,

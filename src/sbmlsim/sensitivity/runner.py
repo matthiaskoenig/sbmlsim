@@ -75,7 +75,7 @@ from sbmlsim.domains import Domain
 from sbmlsim.plot.chart import Chart, ChartAxis
 from sbmlsim.plot.colors import normalize_color
 from sbmlsim.sensitivity import indices, plots
-from sbmlsim.sensitivity.chaos import choose_truncation, least_points, pce
+from sbmlsim.sensitivity.chaos import _pce_groups, choose_truncation, least_points
 from sbmlsim.sensitivity.classification import (
     sensitivity_classification,
     sensitivity_classification_symbol,
@@ -1205,12 +1205,12 @@ class _GlobalAnalysis(_SampledAnalysis):
 
     @abstractmethod
     def _indices(
-        self, result: ScanResult, varied: Sequence[SensitivityParameter]
-    ) -> SensitivityResult:
+        self, results: Iterable[ScanResult], varied: Sequence[SensitivityParameter]
+    ) -> Iterable[SensitivityResult]:
         """Get the indices of the result of the design.
 
         Args:
-            result: the result of the design.
+            results: the scans of the design in group order.
             varied: the parameters the design varies, which an analysis whose
                 estimator depends on their number reads (`ChaosAnalysis`).
         """
@@ -1232,11 +1232,13 @@ class _GlobalAnalysis(_SampledAnalysis):
         n = self._points(varied)
         prefix = self._prefix(n)
         design = self._design(varied, n, context.seed)
-        for kg, group in enumerate(self.groups):
+        scans = (
+            context.scan(group, context.design(group, design, varied))
+            for group in self.groups
+        )
+        results = self._indices(scans, varied)
+        for kg, (group, result) in enumerate(zip(self.groups, results, strict=True)):
             group_path = self._group_path(path, group)
-            result = self._indices(
-                context.scan(group, context.design(group, design, varied)), varied
-            )
             context.write_indices(result, self._written(), group_path)
             self._write_extra(context, result, group_path)
             figures = f"{prefix}_sensitivity_{kg:>02}_{group.uid}"
@@ -1301,10 +1303,10 @@ class FastAnalysis(_GlobalAnalysis):
 
     @override
     def _indices(
-        self, result: ScanResult, varied: Sequence[SensitivityParameter]
-    ) -> SensitivityResult:
+        self, results: Iterable[ScanResult], varied: Sequence[SensitivityParameter]
+    ) -> Iterable[SensitivityResult]:
         """Get the indices, see `sensitivity.fast`; the parameters are not read."""
-        return indices.fast(result)
+        return (indices.fast(result) for result in results)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1348,10 +1350,10 @@ class SobolAnalysis(_GlobalAnalysis):
 
     @override
     def _indices(
-        self, result: ScanResult, varied: Sequence[SensitivityParameter]
-    ) -> SensitivityResult:
+        self, results: Iterable[ScanResult], varied: Sequence[SensitivityParameter]
+    ) -> Iterable[SensitivityResult]:
         """Get the indices, see `sensitivity.sobol`; the parameters are not read."""
-        return indices.sobol(result)
+        return (indices.sobol(result) for result in results)
 
 
 #: the variables of a chaos expansion which are no index: the corrected
@@ -1471,8 +1473,8 @@ class ChaosAnalysis(_GlobalAnalysis):
 
     @override
     def _indices(
-        self, result: ScanResult, varied: Sequence[SensitivityParameter]
-    ) -> SensitivityResult:
+        self, results: Iterable[ScanResult], varied: Sequence[SensitivityParameter]
+    ) -> Iterable[SensitivityResult]:
         """Get the indices of the expansion, see `sensitivity.pce`.
 
         The truncation of the basis is the given one, or the one
@@ -1492,8 +1494,8 @@ class ChaosAnalysis(_GlobalAnalysis):
                 n,
                 len(varied),
             )
-        return pce(
-            result,
+        return _pce_groups(
+            results,
             degree=self.degree,
             q=q,
             max_interaction=max_interaction,

@@ -169,6 +169,36 @@ def test_fit_merge_names_the_missing_units(tmp_path: Path) -> None:
     assert info.value.missing == (0, 2)
 
 
+def test_local_fit_shares_the_prepared_problem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The local fit, profiles, Fisher matrix and report need one runtime."""
+    prepared: list[str] = []
+    initialize = OptimizationProblem._initialize_inplace
+
+    def counted(self: OptimizationProblem, *args: Any, **kwargs: Any) -> None:
+        prepared.append(self.opid)
+        initialize(self, *args, **kwargs)
+
+    monkeypatch.setattr(OptimizationProblem, "_initialize_inplace", counted)
+    out = tmp_path / "out"
+    run.execute(
+        "fit",
+        {
+            **FIT,
+            "identifiability": True,
+            "profile": {"max_points": 1, "reoptimize": False},
+            "report": True,
+            "mapping_figures": False,
+        },
+        out,
+        workers=1,
+    )
+    for name in ("identifiability.json", "fisher.json", "index.html"):
+        assert (out / "IV" / name).is_file()
+    assert prepared == ["IV"]
+
+
 def test_fit_resume_runs_the_missing_repeats(
     fit_out: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

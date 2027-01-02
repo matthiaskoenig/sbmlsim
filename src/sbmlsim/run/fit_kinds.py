@@ -593,7 +593,7 @@ def _fit_opid(records: FitRecords, subset: str) -> str:
 
 
 def _stored_fit(
-    spec: FitProblemSpec, directory: Path
+    spec: FitProblemSpec, directory: Path, prepared: OptimizationProblem | None = None
 ) -> tuple[OptimizationProblem, FitSettings, ParameterSet]:
     """Get the problem, the settings and the best parameter set of a stored fit.
 
@@ -604,9 +604,10 @@ def _stored_fit(
     Args:
         spec: the spec, it names the problem.
         directory: the records of the fit.
+        prepared: the problem just optimized in this process, if available.
 
     Returns:
-        The uninitialized problem, the settings and the first parameter set of
+        The problem, the settings and the first parameter set of
         `parameters.json`.
 
     Raises:
@@ -619,6 +620,9 @@ def _stored_fit(
         settings_of,
     )
 
+    if prepared is not None:
+        best = load_parameter_sets([directory / PARAMETERS_FILE])[0]
+        return prepared, prepared.settings_initialized, best
     definition = _definition(spec)
     records = load_fit_records(directory)
     try:
@@ -1162,8 +1166,8 @@ def _run_file(ctx: RunContext, opid: str, k: int) -> Path:
 
 def _run_repeats(
     spec: FitSpec, opid: str, ctx: RunContext, indices: list[int], n_cores: int
-) -> None:
-    """Run repeats of a fit, which write their files into the out.
+) -> OptimizationProblem:
+    """Run repeats of a fit and return the initialized problem for local analyses.
 
     Raises:
         KeyboardInterrupt: if the fit was interrupted (Ctrl-C), also after
@@ -1217,6 +1221,7 @@ def _run_repeats(
             f"'{opid}': the repeats {lost} were lost, see the log; the run with "
             "--resume, or the unit again, runs them again and keeps the others."
         )
+    return runs[opid].problem
 
 
 def _compute_fit_unit(spec: FitSpec, index: int, ctx: RunContext) -> None:
@@ -1227,7 +1232,9 @@ def _compute_fit_unit(spec: FitSpec, index: int, ctx: RunContext) -> None:
         _run_repeats(spec, opid, ctx, missing, n_cores=1)
 
 
-def _merge_fit(spec: FitSpec, ctx: RunContext) -> dict[str, Any]:
+def _merge_fit(
+    spec: FitSpec, ctx: RunContext, *, prepared: OptimizationProblem | None = None
+) -> dict[str, Any]:
     """Merge the repeats of a fit into its records.
 
     Raises:
@@ -1270,13 +1277,13 @@ def _merge_fit(spec: FitSpec, ctx: RunContext) -> dict[str, Any]:
         "optimizer_of": result.optimizer_of,
     }
     if spec.identifiability:
-        summary.update(_fit_identifiability(spec, records, ctx))
+        summary.update(_fit_identifiability(spec, records, ctx, prepared))
     if spec.posterior:
-        summary.update(_fit_posterior(spec, records, ctx))
+        summary.update(_fit_posterior(spec, records, ctx, prepared))
     if spec.sample is not None:
-        summary.update(_fit_sample(spec, spec.sample, records, ctx))
+        summary.update(_fit_sample(spec, spec.sample, records, ctx, prepared))
     if spec.report:
-        _fit_report(spec, opid, records, ctx)
+        _fit_report(spec, opid, records, ctx, prepared)
     if spec.adopt:
         _adopt(spec, spec.subset, opid, records, ctx, force=True)
         summary["adopted"] = f"{FITS_DIR}/{opid}"
@@ -1284,7 +1291,7 @@ def _merge_fit(spec: FitSpec, ctx: RunContext) -> dict[str, Any]:
 
 
 def _fit_identifiability(
-    spec: FitSpec, records: Path, ctx: RunContext
+    spec: FitSpec, records: Path, ctx: RunContext, prepared: OptimizationProblem | None
 ) -> dict[str, Any]:
     """Profile the parameters of the best run of a fit, with its Fisher information.
 
@@ -1293,7 +1300,7 @@ def _fit_identifiability(
     """
     from sbmlsim.fit.identifiability import IdentifiabilityResult, profile_likelihood
 
-    problem, settings, parameter_set = _stored_fit(spec, records)
+    problem, settings, parameter_set = _stored_fit(spec, records, prepared)
     path = records / IDENTIFIABILITY_FILE
     if ctx.resume and path.exists():
         result = IdentifiabilityResult.from_json(path)
@@ -1331,7 +1338,9 @@ def _fit_identifiability(
     return summary
 
 
-def _fit_posterior(spec: FitSpec, records: Path, ctx: RunContext) -> dict[str, Any]:
+def _fit_posterior(
+    spec: FitSpec, records: Path, ctx: RunContext, prepared: OptimizationProblem | None
+) -> dict[str, Any]:
     """Compute the Laplace posterior of the best run of a fit into its records.
 
     The Fisher information of the records is reused when the fit computed it
@@ -1342,7 +1351,7 @@ def _fit_posterior(spec: FitSpec, records: Path, ctx: RunContext) -> dict[str, A
     path = records / POSTERIOR_FILE
     if ctx.resume and path.exists():
         return {}
-    problem, settings, parameter_set = _stored_fit(spec, records)
+    problem, settings, parameter_set = _stored_fit(spec, records, prepared)
     fisher_path = records / FISHER_FILE
     fisher = (
         FisherInformation.from_dict(json.loads(fisher_path.read_text(encoding="utf-8")))
@@ -1360,7 +1369,11 @@ def _fit_posterior(spec: FitSpec, records: Path, ctx: RunContext) -> dict[str, A
 
 
 def _fit_sample(
-    spec: FitSpec, sample: SampleSpec, records: Path, ctx: RunContext
+    spec: FitSpec,
+    sample: SampleSpec,
+    records: Path,
+    ctx: RunContext,
+    prepared: OptimizationProblem | None,
 ) -> dict[str, Any]:
     """Sample the posterior from the best run of a fit into its records.
 
@@ -1371,7 +1384,7 @@ def _fit_sample(
         from sbmlsim.fit.sampling import PosteriorSample
 
         return _sample_summary(PosteriorSample.read(path))
-    problem, settings, parameter_set = _stored_fit(spec, records)
+    problem, settings, parameter_set = _stored_fit(spec, records, prepared)
     return _write_sample(
         records,
         problem,
@@ -1383,7 +1396,13 @@ def _fit_sample(
     )
 
 
-def _fit_report(spec: FitSpec, opid: str, records: Path, ctx: RunContext) -> None:
+def _fit_report(
+    spec: FitSpec,
+    opid: str,
+    records: Path,
+    ctx: RunContext,
+    prepared: OptimizationProblem | None,
+) -> None:
     """Write the report of a fit into its records, with the context of the project."""
     from sbmlsim.fit.cli import load_fit_records, records_context, report_from_records
 
@@ -1394,6 +1413,8 @@ def _fit_report(spec: FitSpec, opid: str, records: Path, ctx: RunContext) -> Non
         records,
         opid=opid,
         records=loaded,
+        problem=prepared,
+        take_problem=prepared is not None,
         context=records_context(load_project_ref(spec.project))(
             spec.subset, definition, loaded
         ),
@@ -1465,9 +1486,16 @@ def _run_fit(spec: FitSpec, ctx: RunContext) -> dict[str, Any]:
         for k in range(spec.repeats)
         if not (ctx.resume and _run_file(ctx, opid, k).exists())
     ]
+    prepared = None
     if missing:
-        _run_repeats(spec, opid, ctx, missing, n_cores=ctx.workers or available_cpus())
-    return _merge_fit(spec, ctx)
+        prepared = _run_repeats(
+            spec, opid, ctx, missing, n_cores=ctx.workers or available_cpus()
+        )
+        # A resume can mix earlier records with new repeats. A start override
+        # changes the optimizer's definition but not the one used for reporting.
+        if ctx.resume or spec.start is not None:
+            prepared = None
+    return _merge_fit(spec, ctx, prepared=prepared)
 
 
 # ----------------------------------------------------------------------------

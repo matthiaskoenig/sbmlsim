@@ -986,3 +986,47 @@ def test_the_simulations_which_are_not_over_the_draws_raise(
     )
     assert initialized(ToyDecay, strict)._on_error(exp._simulations["decay"]) == "raise"
     assert initialized(ToyDecay, None)._on_error(exp._simulations["decay"]) == "raise"
+
+
+@pytest.mark.parametrize(
+    ("keep", "save", "reduced", "compact"),
+    [
+        (False, False, True, True),
+        (True, False, True, False),
+        (False, True, True, False),
+        (False, False, False, False),
+    ],
+)
+def test_report_observables_are_local_to_a_discarded_uncertainty_run(
+    toy_with_uncertainty: Path,
+    tmp_path: Path,
+    keep: bool,
+    save: bool,
+    reduced: bool,
+    compact: bool,
+) -> None:
+    """A report may select scalar endpoints without changing the saved task."""
+    from sbmlsim.simulation import Formula
+
+    class Report(ToyExperiment):
+        @override
+        def uncertainty_report_outputs(self, simulation_id: str) -> tuple:
+            assert simulation_id == "decay"
+            return [Formula("peak", "max([A])")], ["[A]"]
+
+    exp = initialized(Report, draws_run(toy_with_uncertainty))
+    simulator = Simulator(n_workers=1)
+    with patch.object(simulator, "run", wraps=simulator.run) as simulate:
+        exp.run(
+            simulator,
+            output_path=tmp_path,
+            figure_formats=["png"],
+            keep_results=keep,
+            save_results=save,
+            reduced_selections=reduced,
+        )
+    expected = ["peak", "[A]"] if compact else None
+    assert simulate.call_args.kwargs.get("keep") == expected
+    assert not exp._report_only
+    exp.run(simulator)
+    assert "peak" not in exp.results["task_decay"]

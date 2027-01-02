@@ -559,15 +559,19 @@ class FitReport:
         groupings: Sequence[Grouping] = (),
         error_bars: bool = False,
         color_by: str | None = None,
+        *,
+        take_problem: bool = False,
     ) -> None:
         """Construct the report.
 
-        A copy of the problem definition is initialized with the settings. Its
+        By default a copy of the problem definition is initialized with the settings. Its
         runtime and parameter sets belong to the report, so later fits or edits
         to the original inputs cannot change the report.
 
         Args:
             problem: definition of the optimization problem.
+            take_problem: transfer the problem and its initialized runtime to
+                the report. The caller must relinquish the problem in this case.
             settings: settings the parameter sets were fitted with.
             parameter_sets: one or more sets of parameters to report. The first
                 set is the reference the others are compared against.
@@ -616,9 +620,8 @@ class FitReport:
                 f"The figures of a report are {' or '.join(IMAGE_FORMATS)}, "
                 f"not '{image_format}'."
             )
-        # Copy the definition, which excludes native models, then build a runtime
-        # owned by this report. Later fits and reports cannot change its settings.
-        self.problem = deepcopy(problem)
+        # A local fit can hand off its runtime after all other analyses finish.
+        self.problem = problem if take_problem else deepcopy(problem)
         self.settings = settings
         self.parameter_sets = deepcopy(ParameterSets.of(parameter_sets))
         self.opt_result = deepcopy(opt_result)
