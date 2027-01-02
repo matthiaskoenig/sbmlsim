@@ -43,7 +43,7 @@ class Study(_Base):
         with patch.object(sim, "run", wraps=sim.run) as called:
             result = super().run(*args, **kwargs)
         (kwargs["output_path"] / "calls").write_text(
-            f"{os.getpid()} {called.call_count}"
+            f"{os.getpid()} {called.call_count}", encoding="utf-8"
         )
         return result
 
@@ -100,7 +100,10 @@ def test_one_solve_for_multiple_figures_and_a_study(
     results = runner.run_experiments(tmp_path, n_workers=workers, raise_on_failure=True)
     names = [result.experiment.sid for result in results]
     assert names == ["Figure", "Study", "AnotherFigure", "Reordered", "DifferentModel"]
-    calls = [(tmp_path / name / "calls").read_text().split() for name in names]
+    calls = [
+        (tmp_path / name / "calls").read_text(encoding="utf-8").split()
+        for name in names
+    ]
     assert [n for _, n in calls] == ["0", "1", "0", "1", "1"]
     assert calls[0][0] == calls[1][0] == calls[2][0]
     assert (int(calls[0][0]) == os.getpid()) == (workers == 1)
@@ -127,7 +130,11 @@ def test_projection_matches_an_independent_run(tmp_path: Path) -> None:
         runner.experiments["AnotherFigure"].results["task"].ds,
         solo.experiments["Figure"].results["task"].ds,
     )
-    assert (tmp_path / "solo" / "Figure" / "calls").read_text().endswith(" 1")
+    assert (
+        (tmp_path / "solo" / "Figure" / "calls")
+        .read_text(encoding="utf-8")
+        .endswith(" 1")
+    )
 
 
 def test_changed_requests_fall_back_to_independent_solves() -> None:
@@ -232,12 +239,12 @@ def test_union_of_selections_returns_only_each_consumers_outputs(
         runner.run_experiments(tmp_path, keep_results=True, raise_on_failure=True)
     assert (
         (tmp_path / "Extra" / "calls")
-        .read_text()
+        .read_text(encoding="utf-8")
         .endswith(" 1" if fail_union else " 0")
     )
     assert (
         (tmp_path / "Study" / "calls")
-        .read_text()
+        .read_text(encoding="utf-8")
         .endswith(" 2" if fail_union else " 1")
     )
     for cls in (Extra, Study):
